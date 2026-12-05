@@ -3,6 +3,8 @@ import type { HistoryEntry, SessionExercise } from '$lib/types';
 const HISTORY_ENDPOINT = '/api/history';
 const RENAME_ENDPOINT = '/api/history/rename';
 
+export class HistoryConflict extends Error {}
+
 export async function fetchHistory(): Promise<{
 	history: HistoryEntry[];
 	template?: SessionExercise[];
@@ -32,6 +34,7 @@ export async function appendHistory(entries: HistoryEntry[]): Promise<void> {
 	});
 
 	if (!res.ok) {
+		if (res.status === 409) throw new HistoryConflict('This entry has already been saved with different details.');
 		throw new Error(`Failed to append history (${res.status})`);
 	}
 }

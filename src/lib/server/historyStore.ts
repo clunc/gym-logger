@@ -18,11 +18,8 @@ type DevSeed = {
 let cachedDevSeed: DevSeed | null | undefined;
 let devSeedPromise: Promise<void> | null = null;
 
-async function ensureDbFile() {
+async function ensureDataDirectory() {
 	await fs.mkdir(DATA_DIR, { recursive: true });
-	await fs.access(DB_FILE).catch(async () => {
-		await fs.writeFile(DB_FILE, '');
-	});
 }
 
 function initDb() {
@@ -45,6 +42,14 @@ function initDb() {
 	if (!hasType) {
 		db.exec(`ALTER TABLE history ADD COLUMN type TEXT NOT NULL DEFAULT 'workout'`);
 	}
+
+	for (const column of ['occurrenceDate', 'recordedAt']) {
+		if (!columns.some((col) => col.name === column)) {
+			db.exec(`ALTER TABLE history ADD COLUMN ${column} TEXT`);
+		}
+	}
+	db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_history_day_set
+		ON history (exercise, setNumber, occurrenceDate) WHERE occurrenceDate IS NOT NULL`);
 
 	db.exec(`
 		CREATE TABLE IF NOT EXISTS exercise_names (
@@ -136,7 +141,7 @@ async function ensureDevSeeded(): Promise<void> {
 	if (!SHOULD_SEED_DEV) return;
 	if (!devSeedPromise) {
 		devSeedPromise = (async () => {
-			await ensureDbFile();
+			await ensureDataDirectory();
 			const db = initDb();
 			try {
 				await seedDevData(db);
@@ -152,36 +157,55 @@ async function ensureDevSeeded(): Promise<void> {
 }
 
 export async function readHistory(): Promise<HistoryEntry[]> {
-	await ensureDbFile();
+	await ensureDataDirectory();
 	await ensureDevSeeded();
 	const db = initDb();
 	const rows = db
 		.prepare(
-			`SELECT type, exercise, setNumber, weight, reps, timestamp FROM history ORDER BY datetime(timestamp) DESC`
+			`SELECT type, exercise, setNumber, weight, reps, timestamp, occurrenceDate, recordedAt FROM history ORDER BY datetime(timestamp) DESC, timestamp DESC`
 		)
 		.all();
 	db.close();
-	return rows as HistoryEntry[];
+	return (rows as HistoryEntry[]).map(({ occurrenceDate, recordedAt, ...entry }) => ({
+		...entry, ...(occurrenceDate && { occurrenceDate }), ...(recordedAt && { recordedAt })
+	}));
 }
+
+export class SetConflict extends Error {}
 
 export async function appendHistory(entries: HistoryEntry[]): Promise<void> {
-	await ensureDbFile();
+	await ensureDataDirectory();
 	const db = initDb();
-	const insert = db.prepare(
-		`INSERT INTO history (type, exercise, setNumber, weight, reps, timestamp) VALUES (@type, @exercise, @setNumber, @weight, @reps, @timestamp)`
-	);
-
-	const transaction = db.transaction((toInsert: HistoryEntry[]) => {
-		for (const entry of toInsert) {
-			insert.run({ ...entry, type: entry.type ?? 'workout' });
-		}
-	});
-
-	transaction(entries);
-	db.close();
+	try {
+		const insert = db.prepare(`INSERT INTO history
+			(type, exercise, setNumber, weight, reps, timestamp, occurrenceDate, recordedAt)
+			VALUES (@type, @exercise, @setNumber, @weight, @reps, @timestamp, @occurrenceDate, @recordedAt)
+			ON CONFLICT DO NOTHING`);
+		const find = db.prepare(`SELECT type, weight, reps, occurrenceDate, recordedAt FROM history
+			WHERE exercise = ? AND setNumber = ? AND timestamp = ?`);
+		db.transaction(() => {
+			for (const entry of entries) {
+				const row = {
+					...entry,
+					type: entry.type ?? 'workout',
+					occurrenceDate: entry.occurrenceDate ?? null,
+					recordedAt: entry.recordedAt ?? null
+				};
+				if (insert.run(row).changes) continue;
+				const existing = find.get(entry.exercise, entry.setNumber, entry.timestamp) as typeof row | undefined;
+				if (!existing || existing.type !== row.type || existing.weight !== row.weight ||
+					existing.reps !== row.reps || existing.occurrenceDate !== row.occurrenceDate ||
+					existing.recordedAt !== row.recordedAt) {
+					throw new SetConflict('This entry has already been saved with different details.');
+				}
+			}
+		})();
+	} finally {
+		db.close();
+	}
 }
 
-export async function deleteTodayEntry({
+export async function deleteHistoryEntry({
 	exercise,
 	setNumber,
 	timestamp
@@ -190,7 +214,7 @@ export async function deleteTodayEntry({
 	setNumber: number;
 	timestamp: string;
 }): Promise<number> {
-	await ensureDbFile();
+	await ensureDataDirectory();
 	const db = initDb();
 
 	const stmt = db.prepare(
@@ -203,7 +227,7 @@ export async function deleteTodayEntry({
 }
 
 export async function renameExercise(current: string, next: string): Promise<void> {
-	await ensureDbFile();
+	await ensureDataDirectory();
 	const db = initDb();
 
 	const hasConflict = db
@@ -245,7 +269,7 @@ export async function renameExercise(current: string, next: string): Promise<voi
 }
 
 export async function readExerciseNames(): Promise<Record<string, string>> {
-	await ensureDbFile();
+	await ensureDataDirectory();
 	await ensureDevSeeded();
 	const db = initDb();
 	const rows = db

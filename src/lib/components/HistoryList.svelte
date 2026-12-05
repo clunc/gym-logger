@@ -2,12 +2,13 @@
 	import type { HistoryEntry } from '$lib/types';
 	import { formatTimestamp } from '$lib/workout';
 
+	export let dayLabel: string;
 	export let entries: HistoryEntry[] = [];
 </script>
 
 {#if entries.length > 0}
 	<section class="history-section">
-		<div class="history-title">Today's Sets</div>
+		<div class="history-title">Sets · {dayLabel}</div>
 		{#each entries as entry}
 			<article class="history-card">
 				<div class="history-header">
@@ -18,8 +19,11 @@
 					{:else}
 						<span class="history-exercise">{entry.exercise} - Set {entry.setNumber}</span>
 					{/if}
-					<span class="history-date">{formatTimestamp(entry.timestamp)}</span>
+					<span class="history-date">{entry.recordedAt ? 'Credited ' : ''}{formatTimestamp(entry.timestamp)}</span>
 				</div>
+				{#if entry.recordedAt}
+					<div class="history-set">Entered {new Date(entry.recordedAt).toLocaleString()}</div>
+				{/if}
 				{#if (entry.type ?? 'workout') === 'sick' || (entry.type ?? 'workout') === 'vacation'}
 					<div class="history-set sick-note">Counts toward plan</div>
 				{:else}

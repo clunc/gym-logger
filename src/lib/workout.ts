@@ -1,5 +1,6 @@
 import type { HistoryEntry, ProgressionAdvice, SessionExercise, SetEntry } from './types';
 import { WEIGHT_INCREMENT_KG } from './plates';
+import { entryDay, localDay, shiftDay } from './workoutDay';
 
 export const SETS_PER_EXERCISE = 3;
 export const REST_SECONDS = 90;
@@ -21,12 +22,6 @@ export const workoutTemplate: SessionExercise[] = [
 ];
 
 export const todayString = () => new Date().toDateString();
-const tomorrowString = () => {
-	const d = new Date();
-	d.setDate(d.getDate() + 1);
-	return d.toDateString();
-};
-
 const HARD_CODED_PULLUP_BODYWEIGHT_KG = 92;
 
 const isPullUpExercise = (exerciseName: string) => {
@@ -45,10 +40,11 @@ export function resolveWorkoutTemplate(renames?: ExerciseNames): SessionExercise
 
 export function createSession(
 	history: HistoryEntry[],
-	template: SessionExercise[] = workoutTemplate
+	template: SessionExercise[] = workoutTemplate,
+	day = localDay()
 ): SessionExercise[] {
-	const today = todayString();
-	const workoutHistory = history.filter((h) => (h.type ?? 'workout') === 'workout');
+	const today = new Date(day + 'T12:00:00').toDateString();
+	const workoutHistory = history.filter((h) => (h.type ?? 'workout') === 'workout' && entryDay(h) <= day);
 
 	const cloneSet = (template: SessionExercise): SessionExercise => {
 		const { baseWeight, defaultReps, progression } = computeProgression(template, workoutHistory, today);
@@ -60,7 +56,7 @@ export function createSession(
 				(h) =>
 					h.exercise === template.name &&
 					h.setNumber === setNumber &&
-					new Date(h.timestamp).toDateString() === today
+					entryDay(h) === day
 			);
 
 			if (todaysLog) {
@@ -120,9 +116,11 @@ function getRepRange(exerciseName: string): RepRange {
 
 export function getNextSessionProgression(
 	template: SessionExercise,
-	workoutHistory: HistoryEntry[]
+	workoutHistory: HistoryEntry[],
+	day = localDay()
 ): ProgressionAdvice {
-	return computeProgression(template, workoutHistory, tomorrowString()).progression;
+	const next = new Date(shiftDay(day, 1) + 'T12:00:00');
+	return computeProgression(template, workoutHistory, next.toDateString()).progression;
 }
 
 export function computeProgression(
@@ -142,7 +140,7 @@ export function computeProgression(
 	const latestEntry = exerciseHistory[0];
 	const lastReps = latestEntry ? latestEntry.reps : template.defaultReps;
 
-	const todaysEntry = exerciseHistory.find((h) => new Date(h.timestamp).toDateString() === today);
+	const todaysEntry = exerciseHistory.find((h) => new Date(entryDay(h) + 'T12:00:00').toDateString() === today);
 	if (todaysEntry) {
 		const weight = todaysEntry.weight;
 		return {
@@ -230,7 +228,7 @@ function summarizeExerciseSessions(
 	const byDate = new Map<string, HistoryEntry[]>();
 
 	for (const entry of history) {
-		const key = new Date(entry.timestamp).toDateString();
+		const key = new Date(entryDay(entry) + 'T12:00:00').toDateString();
 		const existing = byDate.get(key) ?? [];
 		existing.push(entry);
 		byDate.set(key, existing);

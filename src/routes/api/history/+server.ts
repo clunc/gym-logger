@@ -1,13 +1,16 @@
 import { json } from '@sveltejs/kit';
 import {
 	appendHistory,
-	deleteTodayEntry,
+	deleteHistoryEntry,
 	readExerciseNames,
-	readHistory
+	readHistory,
+	SetConflict
 } from '$lib/server/historyStore';
 import { resolveWorkoutTemplate } from '$lib/workout';
 import type { RequestHandler } from './$types';
 import type { HistoryEntry } from '$lib/types';
+
+import { validDay } from '$lib/workoutDay';
 
 const isValidEntry = (entry: unknown): entry is HistoryEntry => {
 	if (!entry || typeof entry !== 'object') return false;
@@ -23,7 +26,9 @@ const isValidEntry = (entry: unknown): entry is HistoryEntry => {
 		typeof candidate.setNumber === 'number' &&
 		typeof candidate.weight === 'number' &&
 		typeof candidate.reps === 'number' &&
-		typeof candidate.timestamp === 'string'
+		typeof candidate.timestamp === 'string' && Number.isFinite(Date.parse(candidate.timestamp)) &&
+		(candidate.occurrenceDate === undefined || (typeof candidate.occurrenceDate === 'string' && validDay(candidate.occurrenceDate))) &&
+		(candidate.recordedAt === undefined || (typeof candidate.recordedAt === 'string' && Number.isFinite(Date.parse(candidate.recordedAt))))
 	);
 };
 
@@ -41,7 +46,12 @@ export const PUT: RequestHandler = async ({ request }) => {
 		return json({ error: 'Invalid entries payload' }, { status: 400 });
 	}
 
-	await appendHistory(entries);
+	try {
+		await appendHistory(entries);
+	} catch (error) {
+		if (error instanceof SetConflict) return json({ error: error.message }, { status: 409 });
+		throw error;
+	}
 	return json({ ok: true });
 };
 
@@ -65,12 +75,8 @@ export const DELETE: RequestHandler = async ({ request }) => {
 		timestamp: string;
 	};
 
-	const tsDate = new Date(timestamp);
-	const today = new Date();
-	if (Number.isNaN(tsDate.getTime()) || tsDate.toDateString() !== today.toDateString()) {
-		return json({ error: 'Can only delete entries from today' }, { status: 400 });
-	}
+	if (!Number.isFinite(Date.parse(timestamp))) return json({ error: 'Invalid timestamp' }, { status: 400 });
 
-	const deleted = await deleteTodayEntry({ exercise, setNumber, timestamp });
+	const deleted = await deleteHistoryEntry({ exercise, setNumber, timestamp });
 	return json({ ok: true, deleted });
 };

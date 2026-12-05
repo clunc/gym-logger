@@ -1,7 +1,9 @@
 // Zero-config regression test for progression. Run with: npm test
-import { computeProgression } from './workout.ts';
+import { computeProgression, createSession } from './workout.ts';
 import { WEIGHT_INCREMENT_KG } from './plates.ts';
 import type { HistoryEntry, SessionExercise } from './types.ts';
+
+import { entryDay, entryTimes, localDay, shiftDay } from './workoutDay.ts';
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = '') {
@@ -50,8 +52,22 @@ check(
 const rHold = computeProgression(lift('Bench Press', 100), history('Bench Press', 100, 8), TODAY);
 check('mid-range reps hold the weight', rHold.progression.action === 'maintain', JSON.stringify(rHold.progression));
 
+// Logging after midnight must keep the selected workout and the actual entry time distinct.
+const justAfterMidnight = new Date(2026, 2, 30, 0, 15);
+const selectedDay = shiftDay(localDay(justAfterMidnight), -1);
+const [seed] = history('Bench Press', 50, 7, 1);
+const lateSet = { ...seed, ...entryTimes(selectedDay, justAfterMidnight) };
+check('late entry records the real timestamp', lateSet.recordedAt === justAfterMidnight.toISOString());
+check('credited timestamp falls on the selected day', localDay(new Date(lateSet.timestamp)) === selectedDay);
+check('legacy entries use their local workout date', entryDay(seed) === localDay(PAST));
+const laterSet = { ...seed, weight: 150, ...entryTimes(localDay(justAfterMidnight), justAfterMidnight) };
+const [pastSession] = createSession([laterSet, lateSet], [lift('Bench Press', 60)], selectedDay);
+check('past session restores the saved set from that day', pastSession.sets[0].completed && pastSession.sets[0].weight === 50);
+const [beforeBoth] = createSession([laterSet, lateSet], [lift('Bench Press', 60)], shiftDay(selectedDay, -1));
+check('later sessions cannot set earlier defaults', !beforeBoth.sets[0].completed && beforeBoth.sets[0].weight === 60);
+
 if (failures === 0) {
-	console.log('✓ progression: all checks passed (0 kg progresses, ~2.5% bump, mid-range holds)');
+	console.log('✓ workout progression and day corrections passed');
 } else {
 	console.error(`\n✗ progression: ${failures} check(s) failed`);
 	process.exit(1);

@@ -1,15 +1,17 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
+	import { replaceState } from '$app/navigation';
+	import DayNavigation from '$lib/components/DayNavigation.svelte';
+	import { entryDay, entryTimes, localDay, shiftDay, validDay } from '$lib/workoutDay';
 	import ExerciseCard from '$lib/components/ExerciseCard.svelte';
 	import HistoryList from '$lib/components/HistoryList.svelte';
 	import RestTimer from '$lib/components/RestTimer.svelte';
-	import { appendHistory, deleteHistoryEntry, fetchHistory } from '$lib/api/history';
+	import { appendHistory, deleteHistoryEntry, fetchHistory, HistoryConflict } from '$lib/api/history';
 	import {
 		createSession,
 		getExerciseOneRmEstimate,
 		getNextSessionProgression,
 		REST_SECONDS,
-		todayString,
 		workoutTemplate
 	} from '$lib/workout';
 	import type { HistoryEntry, ProgressionAdvice, SessionExercise } from '$lib/types';
@@ -27,16 +29,22 @@
 	let pollInterval: ReturnType<typeof setInterval> | null = null;
 	let ready = false;
 	let loadError = '';
-	let totalHolds = 0;
-	let completedHolds = 0;
-	let todayProgress = 0;
+	let today = localDay();
+	let selectedDay = today;
+	let saving = false;
+	let historyLoaded = false;
+	let fetchGeneration = 0;
+	let failed: { entry: HistoryEntry; remove: boolean; message: string } | null = null;
+	$: dayLabel = selectedDay === today ? 'Today' : new Date(selectedDay + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+	$: historyThroughDay = history.filter((entry) => entryDay(entry) <= selectedDay);
+	let totalSets = 0;
+	let completedSets = 0;
+	let dayProgress = 0;
 	let streakCount = 0;
 	let weeklyTargetMet = false;
-	let hasToday = false;
 	let monthlyAccordance = 0;
 	let monthlyPlannedWorkouts = 0;
 	let monthlyWorkouts = 0;
-	let todaySickEntry: HistoryEntry | undefined;
 	let nextProgressions: (ProgressionAdvice | null)[] = [];
 	let oneRmEstimates: (OneRmEstimate | null)[] = [];
 	let coreSession: SessionExercise[] = [];
@@ -46,41 +54,72 @@
 		return currentSession.map((exercise) => {
 			const template = resolvedTemplate.find((t) => t.name === exercise.name);
 			if (!template) return null;
-			return getNextSessionProgression(template, history);
+			return getNextSessionProgression(template, historyThroughDay, selectedDay);
 		});
 	}
 
 	function computeOneRmEstimates() {
-		return currentSession.map((exercise) => getExerciseOneRmEstimate(exercise.name, history));
+		return currentSession.map((exercise) => getExerciseOneRmEstimate(exercise.name, historyThroughDay));
 	}
 
 	function getExerciseIdxByName(name: string) {
 		return currentSession.findIndex((item) => item.name === name);
 	}
 
-	onMount(async () => {
-		try {
-			const initial = await fetchHistory();
-			history = initial.history;
-			resolvedTemplate = initial.template?.length ? initial.template : workoutTemplate;
-		} catch (error) {
-			console.error(error);
-			loadError = 'Could not load history. Changes will not be saved.';
-		} finally {
-			currentSession = createSession(history, resolvedTemplate);
-			oneRmEstimates = computeOneRmEstimates();
-			restoreRestTimer();
-			syncRestTimerFromHistory();
-			ready = true;
-			pollInterval = setInterval(syncHistory, 15000);
-			if (typeof document !== 'undefined') {
-				document.addEventListener('visibilitychange', updateRestTimerFromClock);
-			}
-			if (typeof window !== 'undefined') {
-				window.addEventListener('focus', updateRestTimerFromClock);
-				window.addEventListener('pageshow', updateRestTimerFromClock);
+	function rebuildSession(keepDrafts: boolean) {
+		const session = createSession(history, resolvedTemplate, selectedDay);
+		currentSession = keepDrafts ? mergeInProgressSession(session) : session;
+	}
+
+	function selectDay(day: string) {
+		if (saving || day > localDay() || day === selectedDay) return;
+		selectedDay = day;
+		const url = new URL(window.location.href);
+		if (day === today) url.searchParams.delete('day');
+		else url.searchParams.set('day', day);
+		replaceState(url, {});
+		failed = null;
+		rebuildSession(false);
+	}
+
+	function swipeDays(node: HTMLElement) {
+		let start: Touch | undefined;
+		function begin(event: TouchEvent) {
+			const target = event.target as Element;
+			start = event.touches.length === 1 && !target.closest('input, select, button, summary, a')
+				? event.touches[0] : undefined;
+		}
+		function end(event: TouchEvent) {
+			const touch = event.changedTouches[0];
+			if (!start || !touch) return;
+			const dx = touch.clientX - start.clientX;
+			const dy = touch.clientY - start.clientY;
+			start = undefined;
+			if (ready && !event.touches.length && Math.abs(dx) >= 60 && Math.abs(dx) > 2 * Math.abs(dy)) {
+				selectDay(shiftDay(selectedDay, dx > 0 ? -1 : 1));
 			}
 		}
+		function cancel() { start = undefined; }
+		node.addEventListener('touchstart', begin, { passive: true });
+		node.addEventListener('touchend', end, { passive: true });
+		node.addEventListener('touchcancel', cancel);
+		return { destroy() {
+			node.removeEventListener('touchstart', begin);
+			node.removeEventListener('touchend', end);
+			node.removeEventListener('touchcancel', cancel);
+		} };
+	}
+
+	onMount(() => {
+		today = localDay();
+		const requested = new URL(window.location.href).searchParams.get('day');
+		selectedDay = requested && validDay(requested) && requested <= today ? requested : today;
+		restoreRestTimer();
+		void syncHistory();
+		pollInterval = setInterval(syncHistory, 15000);
+		document.addEventListener('visibilitychange', updateRestTimerFromClock);
+		window.addEventListener('focus', updateRestTimerFromClock);
+		window.addEventListener('pageshow', updateRestTimerFromClock);
 	});
 
 	onDestroy(() => {
@@ -97,16 +136,32 @@
 	});
 
 	async function syncHistory() {
+		if (saving) return;
+		const nextDay = localDay();
+		if (today !== nextDay) {
+			const followToday = selectedDay === today && !failed;
+			today = nextDay;
+			if (followToday) selectDay(today);
+		}
+		const generation = ++fetchGeneration;
 		try {
 			const latest = await fetchHistory();
+			if (generation !== fetchGeneration) return;
 			history = latest.history;
 			resolvedTemplate = latest.template?.length ? latest.template : resolvedTemplate;
-			currentSession = mergeInProgressSession(createSession(history, resolvedTemplate));
-			oneRmEstimates = computeOneRmEstimates();
+			rebuildSession(historyLoaded);
+			historyLoaded = true;
+			loadError = '';
+			if (failed) {
+				const {entry, remove} = failed;
+				const found = history.find((item) => sameEntry(item, entry));
+				if (remove ? !found : found?.weight === entry.weight && found?.reps === entry.reps) failed = null;
+			}
 			syncRestTimerFromHistory();
-		} catch (error) {
-			console.error('Failed to refresh history', error);
-			loadError = 'Could not refresh history from server.';
+		} catch {
+			if (generation === fetchGeneration) loadError = 'Could not refresh workout history.';
+		} finally {
+			if (generation === fetchGeneration) ready = true;
 		}
 	}
 
@@ -143,89 +198,66 @@
 		currentSession = [...currentSession];
 	}
 
-	async function logSet(exerciseIdx: number, setIdx: number) {
-		const exercise = currentSession[exerciseIdx];
-		const set = exercise.sets[setIdx];
-
-		if (!Number.isFinite(set.weight) || !Number.isFinite(set.reps)) {
-			alert('Please enter valid weight and reps');
-			return;
-		}
-
-		const today = todayString();
-
-		set.completed = true;
-		set.timestamp = new Date().toISOString();
-
-		const entry: HistoryEntry = {
-			exercise: exercise.name,
-			setNumber: set.setNumber,
-			weight: set.weight,
-			reps: set.reps,
-			timestamp: set.timestamp
-		};
-
-		history = [entry, ...history];
-		oneRmEstimates = computeOneRmEstimates();
-
-		const nextSet = exercise.sets[setIdx + 1];
-		if (nextSet && !nextSet.completed) {
-			nextSet.weight = set.weight;
-			nextSet.reps = set.reps;
-		}
-
-		currentSession = [...currentSession];
-		if (!loadError) {
-			try {
-				await appendHistory([entry]);
-				await syncHistory();
-			} catch (error) {
-				console.error(error);
-				loadError = 'Could not save history. Changes will not be saved.';
-			}
-		}
-		startRestTimer();
+	function sameEntry(a: HistoryEntry, b: HistoryEntry) {
+		return a.exercise === b.exercise && a.setNumber === b.setNumber && a.timestamp === b.timestamp;
 	}
 
-	async function undoSet(exerciseIdx: number, setIdx: number) {
+	async function changeEntry(entry: HistoryEntry, remove: boolean) {
+		if (saving || !historyLoaded) return;
+		saving = true;
+		++fetchGeneration;
+		try {
+			if (remove) await deleteHistoryEntry(entry);
+			else await appendHistory([entry]);
+			history = history.filter((item) => !sameEntry(item, entry));
+			if (!remove) history = [entry, ...history];
+			failed = null;
+			rebuildSession(true);
+			if (!remove && (entry.type ?? 'workout') === 'workout') {
+				const exercise = currentSession.find((item) => item.name === entry.exercise);
+				const next = exercise?.sets.find((set) => set.setNumber === entry.setNumber + 1);
+				if (next && !next.completed) {
+					next.weight = entry.weight;
+					next.reps = entry.reps;
+					currentSession = [...currentSession];
+				}
+				if (!entry.recordedAt && entryDay(entry) === localDay()) {
+					setRestTimerEnd(Date.now() + REST_SECONDS * 1000);
+				}
+			}
+		} catch (error) {
+			const conflict = error instanceof HistoryConflict;
+			failed = { entry, remove, message: conflict ? 'This set was already saved. Check the refreshed history.' :
+				remove ? 'Could not confirm removal.' : 'Could not confirm the save.' };
+		} finally {
+			saving = false;
+		}
+		await syncHistory();
+	}
+
+	function newEntry(exercise: string, setNumber: number, weight: number, reps: number, type: HistoryEntry['type'] = 'workout'): HistoryEntry {
+		const previous = failed?.entry;
+		if (previous && !failed?.remove && previous.exercise === exercise && previous.setNumber === setNumber &&
+			entryDay(previous) === selectedDay) return { ...previous, weight, reps };
+		return { exercise, setNumber, weight, reps, type, ...entryTimes(selectedDay) };
+	}
+
+	function logSet(exerciseIdx: number, setIdx: number) {
 		const exercise = currentSession[exerciseIdx];
 		const set = exercise.sets[setIdx];
-		if (!set.completed || !set.timestamp) return;
-
-		const entry = {
-			exercise: exercise.name,
-			setNumber: set.setNumber,
-			timestamp: set.timestamp
-		};
-
-		try {
-			await deleteHistoryEntry(entry);
-		} catch (error) {
-			console.error(error);
-			loadError = 'Could not delete entry. History remains unchanged.';
+		if (set.completed) return;
+		if (!Number.isFinite(set.weight) || set.weight < 0 || !Number.isInteger(set.reps) || set.reps < 0) {
+			alert('Enter a nonnegative weight and a whole number of reps.');
 			return;
 		}
+		return changeEntry(newEntry(exercise.name, set.setNumber, set.weight, set.reps), false);
+	}
 
-		const index = history.findIndex(
-			(h) =>
-				h.exercise === entry.exercise &&
-				h.setNumber === entry.setNumber &&
-				h.timestamp === entry.timestamp
-		);
-
-		if (index !== -1) {
-			history.splice(index, 1);
-			history = [...history];
-		}
-		oneRmEstimates = computeOneRmEstimates();
-
-		set.completed = false;
-		set.timestamp = null;
-		currentSession = [...currentSession];
-
-		if (!loadError) {
-			await syncHistory();
-		}
+	function undoSet(exerciseIdx: number, setIdx: number) {
+		const exercise = currentSession[exerciseIdx];
+		const set = exercise.sets[setIdx];
+		const entry = history.find((item) => item.exercise === exercise.name && item.setNumber === set.setNumber && item.timestamp === set.timestamp);
+		if (entry) return changeEntry(entry, true);
 	}
 
 	const REST_TIMER_STORAGE_KEY = 'gym-logger/rest-timer-end';
@@ -299,13 +331,8 @@
 		setRestTimerEnd(parsed);
 	}
 
-	function startRestTimer() {
-		const endTime = Date.now() + REST_SECONDS * 1000;
-		setRestTimerEnd(endTime);
-	}
-
 	function latestRestEndFromHistory(): number | null {
-		const today = todayString();
+		const day = localDay();
 		let latestTimestamp: number | null = null;
 
 		for (const entry of history) {
@@ -313,7 +340,7 @@
 
 			const parsed = new Date(entry.timestamp);
 			const ts = parsed.getTime();
-			if (!Number.isFinite(ts) || parsed.toDateString() !== today) continue;
+			if (!Number.isFinite(ts) || entry.recordedAt || entryDay(entry) !== day) continue;
 
 			if (latestTimestamp === null || ts > latestTimestamp) {
 				latestTimestamp = ts;
@@ -325,7 +352,7 @@
 
 	function syncRestTimerFromHistory() {
 		const endTime = latestRestEndFromHistory();
-		if (!endTime) return;
+		if (!endTime || endTime <= Date.now()) return;
 
 		if (lastRestTimerTarget && lastRestTimerTarget >= endTime) return;
 
@@ -355,135 +382,23 @@
 	}
 
 	$: {
-		// fallback reactive update to catch any other state changes
 		currentSession;
-		history;
+		historyThroughDay;
+		selectedDay;
 		nextProgressions = computeNextProgressions();
 		oneRmEstimates = computeOneRmEstimates();
 		coreSession = currentSession.filter((exercise) => !exercise.optional);
 		optionalSession = currentSession.filter((exercise) => exercise.optional);
 	}
 
-	$: todaysHistory = history.filter(
-		(entry) => new Date(entry.timestamp).toDateString() === todayString()
-	);
+	$: dayHistory = history.filter((entry) => entryDay(entry) === selectedDay);
+	$: sickEntry = dayHistory.find((entry) => entry.type === 'sick');
+	$: vacationEntry = dayHistory.find((entry) => entry.type === 'vacation');
 
-	$: todaySickEntry = history.find(
-		(entry) =>
-			(entry.type ?? 'workout') === 'sick' &&
-			new Date(entry.timestamp).toDateString() === todayString()
-	);
-
-	$: todayVacationEntry = history.find(
-		(entry) =>
-			(entry.type ?? 'workout') === 'vacation' &&
-			new Date(entry.timestamp).toDateString() === todayString()
-	);
-
-	async function logSickDay() {
-		if (todaySickEntry) return;
-		const entry: HistoryEntry = {
-			type: 'sick',
-			exercise: SICK_EXERCISE,
-			setNumber: 0,
-			weight: 0,
-			reps: 0,
-			timestamp: new Date().toISOString()
-		};
-
-		history = [entry, ...history];
-
-		if (!loadError) {
-			try {
-				await appendHistory([entry]);
-				await syncHistory();
-			} catch (error) {
-				console.error(error);
-				loadError = 'Could not save sick day. Changes will not be saved.';
-			}
-		}
-	}
-
-	async function undoSickDay() {
-		if (!todaySickEntry) return;
-
-		try {
-			await deleteHistoryEntry({
-				exercise: todaySickEntry.exercise,
-				setNumber: todaySickEntry.setNumber,
-				timestamp: todaySickEntry.timestamp
-			});
-		} catch (error) {
-			console.error(error);
-			loadError = 'Could not delete sick day. History remains unchanged.';
-			return;
-		}
-
-		history = history.filter(
-			(h) =>
-				!(
-					h.exercise === todaySickEntry?.exercise &&
-					h.setNumber === todaySickEntry?.setNumber &&
-					h.timestamp === todaySickEntry?.timestamp
-				)
-		);
-
-		if (!loadError) {
-			await syncHistory();
-		}
-	}
-
-	async function logVacationDay() {
-		if (todayVacationEntry) return;
-		const entry: HistoryEntry = {
-			type: 'vacation',
-			exercise: VACATION_EXERCISE,
-			setNumber: 0,
-			weight: 0,
-			reps: 0,
-			timestamp: new Date().toISOString()
-		};
-
-		history = [entry, ...history];
-
-		if (!loadError) {
-			try {
-				await appendHistory([entry]);
-				await syncHistory();
-			} catch (error) {
-				console.error(error);
-				loadError = 'Could not save vacation day. Changes will not be saved.';
-			}
-		}
-	}
-
-	async function undoVacationDay() {
-		if (!todayVacationEntry) return;
-
-		try {
-			await deleteHistoryEntry({
-				exercise: todayVacationEntry.exercise,
-				setNumber: todayVacationEntry.setNumber,
-				timestamp: todayVacationEntry.timestamp
-			});
-		} catch (error) {
-			console.error(error);
-			loadError = 'Could not delete vacation day. History remains unchanged.';
-			return;
-		}
-
-		history = history.filter(
-			(h) =>
-				!(
-					h.exercise === todayVacationEntry?.exercise &&
-					h.setNumber === todayVacationEntry?.setNumber &&
-					h.timestamp === todayVacationEntry?.timestamp
-				)
-		);
-
-		if (!loadError) {
-			await syncHistory();
-		}
+	function toggleDayStatus(type: 'sick' | 'vacation', entry?: HistoryEntry) {
+		if (entry) return changeEntry(entry, true);
+		const name = type === 'sick' ? SICK_EXERCISE : VACATION_EXERCISE;
+		return changeEntry(newEntry(name, 0, 0, 0, type), false);
 	}
 
 	const WEEKLY_STREAK_TARGET = 2;
@@ -491,7 +406,7 @@
 	const SICK_EXERCISE = 'Sick Day';
 	const VACATION_EXERCISE = 'Vacation Day';
 
-	const dateKey = (timestamp: string) => new Date(timestamp).toDateString();
+	const dateKey = (entry: HistoryEntry) => new Date(entryDay(entry) + 'T12:00:00').toDateString();
 	const startOfWeek = (date: Date) => {
 		const copy = new Date(date);
 		const day = copy.getDay();
@@ -505,23 +420,22 @@
 
 	$: {
 		const allSets = currentSession.flatMap((exercise) => exercise.sets);
-		completedHolds = allSets.filter((set) => set.completed).length;
-		totalHolds = allSets.length;
-		todayProgress = totalHolds === 0 ? 0 : Math.round((completedHolds / totalHolds) * 100);
+		completedSets = allSets.filter((set) => set.completed).length;
+		totalSets = allSets.length;
+		dayProgress = totalSets === 0 ? 0 : Math.round((completedSets / totalSets) * 100);
 	}
 
 	$: {
-		const loggedDays = history.reduce((set, entry) => {
-			set.add(dateKey(entry.timestamp));
+		const loggedDays = historyThroughDay.reduce((set, entry) => {
+			set.add(dateKey(entry));
 			return set;
 		}, new Set<string>());
 
-		hasToday = loggedDays.has(todayString());
 
-		const workoutDays = history
+		const workoutDays = historyThroughDay
 			.filter((entry) => (entry.type ?? 'workout') === 'workout')
 			.reduce((set, entry) => {
-				set.add(dateKey(entry.timestamp));
+				set.add(dateKey(entry));
 				return set;
 			}, new Set<string>());
 
@@ -531,7 +445,7 @@
 			return map;
 		}, new Map<string, number>());
 
-		const today = new Date();
+		const today = new Date(selectedDay + 'T12:00:00');
 		const thisWeekKey = weekKey(today);
 		const thisWeekCount = weekCounts.get(thisWeekKey) || 0;
 		weeklyTargetMet = thisWeekCount >= WEEKLY_STREAK_TARGET;
@@ -581,7 +495,7 @@
 	<title>Gym Logger</title>
 </svelte:head>
 
-<div class="page">
+<div class="page" use:swipeDays>
 	<nav class="navbar">
 		<h1>💪 Gym Logger</h1>
 		<div class="nav-badges">
@@ -603,15 +517,16 @@
 		</div>
 	{:else}
 		<div class="content">
+			<DayNavigation day={selectedDay} {today} busy={saving} onSelect={selectDay} />
 			{#if loadError}
-				<div class="alert">{loadError}</div>
+				<div class="alert" role="alert">{loadError} <button type="button" on:click={syncHistory}>Retry loading</button></div>
 			{/if}
 			<div class="summary-cards">
 				<div class="summary-card">
-					<div class="card-label">Today</div>
-					<div class="card-value">{todayProgress}%</div>
+					<div class="card-label">{dayLabel}</div>
+					<div class="card-value">{dayProgress}%</div>
 					<div class="card-sub">
-						{completedHolds} / {totalHolds} holds
+						{completedSets} / {totalSets} sets
 					</div>
 				</div>
 				<div class="summary-card">
@@ -631,65 +546,72 @@
 					</div>
 				</div>
 			</div>
-			{#if coreSession.length}
-				<div class="section-title">Core</div>
-				{#each coreSession as exercise}
-					{@const index = getExerciseIdxByName(exercise.name)}
-					<ExerciseCard
-						{exercise}
-						exerciseIdx={index}
-						nextProgression={nextProgressions[index]}
-						oneRmEstimate={oneRmEstimates[index]}
-						onAdjustWeight={adjustWeight}
-						onAdjustReps={adjustReps}
-						onSetWeight={setWeightFromInput}
-						onSetReps={setRepsFromInput}
-						onLogSet={logSet}
-						onUndoSet={undoSet}
-					/>
-				{/each}
-			{/if}
+			<fieldset class="entries" disabled={saving || !historyLoaded} aria-busy={saving}>
+				{#if coreSession.length}
+					<div class="section-title">Core</div>
+					{#each coreSession as exercise}
+						{@const index = getExerciseIdxByName(exercise.name)}
+						<ExerciseCard
+							{exercise}
+							failedSet={failed?.entry.exercise === exercise.name ? failed : null}
+							exerciseIdx={index}
+							nextProgression={nextProgressions[index]}
+							oneRmEstimate={oneRmEstimates[index]}
+							onAdjustWeight={adjustWeight}
+							onAdjustReps={adjustReps}
+							onSetWeight={setWeightFromInput}
+							onSetReps={setRepsFromInput}
+							onLogSet={logSet}
+							onUndoSet={undoSet}
+						/>
+					{/each}
+				{/if}
 
-			{#if optionalSession.length}
-				<div class="section-title">Optional</div>
-				{#each optionalSession as exercise}
-					{@const index = getExerciseIdxByName(exercise.name)}
-					<ExerciseCard
-						{exercise}
-						exerciseIdx={index}
-						nextProgression={nextProgressions[index]}
-						oneRmEstimate={oneRmEstimates[index]}
-						onAdjustWeight={adjustWeight}
-						onAdjustReps={adjustReps}
-						onSetWeight={setWeightFromInput}
-						onSetReps={setRepsFromInput}
-						onLogSet={logSet}
-						onUndoSet={undoSet}
-					/>
-				{/each}
-			{/if}
+				{#if optionalSession.length}
+					<div class="section-title">Optional</div>
+					{#each optionalSession as exercise}
+						{@const index = getExerciseIdxByName(exercise.name)}
+						<ExerciseCard
+							{exercise}
+							failedSet={failed?.entry.exercise === exercise.name ? failed : null}
+							exerciseIdx={index}
+							nextProgression={nextProgressions[index]}
+							oneRmEstimate={oneRmEstimates[index]}
+							onAdjustWeight={adjustWeight}
+							onAdjustReps={adjustReps}
+							onSetWeight={setWeightFromInput}
+							onSetReps={setRepsFromInput}
+							onLogSet={logSet}
+							onUndoSet={undoSet}
+						/>
+					{/each}
+				{/if}
 
-			<HistoryList entries={todaysHistory} />
-			<div class="status-row">
-				<button class={`status-button sick ${todaySickEntry ? 'active' : ''}`} on:click={todaySickEntry ? undoSickDay : logSickDay}>
-					{#if todaySickEntry}
-						🤒 Sick leave active
-					{:else}
-						🚑 Mark today as sick leave
-					{/if}
-				</button>
-				<button class={`status-button vacation ${todayVacationEntry ? 'active' : ''}`} on:click={todayVacationEntry ? undoVacationDay : logVacationDay}>
-					{#if todayVacationEntry}
-						🏖️ Vacation active
-					{:else}
-						🏖️ Mark today as vacation
-					{/if}
-				</button>
-			</div>
+				<HistoryList entries={dayHistory} {dayLabel} />
+				{#if failed && failed.entry.setNumber === 0}
+					<p class="alert" role="alert">{failed.message} Tap the day status again to retry.</p>
+				{/if}
+				<div class="status-row">
+					<button class={`status-button sick ${sickEntry ? 'active' : ''}`} on:click={() => toggleDayStatus('sick', sickEntry)}>
+						{#if sickEntry}
+							🤒 Sick leave active
+						{:else}
+							🚑 Mark {selectedDay === today ? 'today' : dayLabel} as sick leave
+						{/if}
+					</button>
+					<button class={`status-button vacation ${vacationEntry ? 'active' : ''}`} on:click={() => toggleDayStatus('vacation', vacationEntry)}>
+						{#if vacationEntry}
+							🏖️ Vacation active
+						{:else}
+							🏖️ Mark {selectedDay === today ? 'today' : dayLabel} as vacation
+						{/if}
+					</button>
+				</div>
+			</fieldset>
 		</div>
 	{/if}
 
-	<RestTimer status={restTimerStatus} label={restTimerLabel} />
+	<RestTimer status={selectedDay === today ? restTimerStatus : 'idle'} label={restTimerLabel} />
 </div>
 
 <style>
@@ -797,6 +719,7 @@
 		text-align: center;
 	}
 
+	.entries { border: 0; min-width: 0; }
 	.alert {
 		background: var(--warning-bg);
 		color: var(--warning-text);

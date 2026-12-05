@@ -5,6 +5,8 @@ export type HistoryEntry = {
 	weight: number;
 	reps: number;
 	timestamp: string;
+	occurrenceDate?: string;
+	recordedAt?: string;
 };
 
 export type SetEntry = {

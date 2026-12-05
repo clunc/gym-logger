@@ -9,6 +9,7 @@
 
 	export let set: SetEntry;
 	export let exerciseIdx: number;
+	export let failure: {remove: boolean; message: string} | null = null;
 	export let setIdx: number;
 	export let equipment: EquipmentType | undefined = undefined;
 	export let onAdjustWeight: (exerciseIdx: number, setIdx: number, delta: number) => void;
@@ -129,6 +130,16 @@
 		</div>
 	</div>
 
+	{#if failure}
+		<div class="save-error" role="alert">
+			{failure.message}
+			{#if failure.remove === set.completed}
+				<button type="button" on:click={() => failure?.remove ? onUndoSet(exerciseIdx, setIdx) : onLogSet(exerciseIdx, setIdx)}>
+					{failure.remove ? 'Retry removal' : 'Retry save'}
+				</button>
+			{/if}
+		</div>
+	{/if}
 	{#if plateBreakdown.isValid}
 		<div class="plate-row">
 			<span class="plate-label">{plateBreakdown.message}</span>
@@ -169,6 +180,9 @@
 </div>
 
 <style>
+	.save-error { color: var(--danger-text); margin: 8px 0; }
+	.save-error button { background: var(--surface); color: var(--text); border: 1px solid var(--control-border); border-radius: 6px; min-height: 44px; padding: 0 12px; }
+
 	.set-row {
 		display: flex;
 		flex-direction: column;

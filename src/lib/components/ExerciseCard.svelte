@@ -4,6 +4,7 @@
 	import SetRow from './SetRow.svelte';
 
 	export let exercise: SessionExercise;
+	export let failedSet: {entry: {setNumber: number}; remove: boolean; message: string} | null = null;
 	export let exerciseIdx: number;
 	export let nextProgression: ProgressionAdvice | null = null;
 	export let onAdjustWeight: (exerciseIdx: number, setIdx: number, delta: number) => void;
@@ -118,6 +119,7 @@
 			<SetRow
 				{set}
 				{setIdx}
+				failure={failedSet?.entry.setNumber === set.setNumber ? failedSet : null}
 				{exerciseIdx}
 				equipment={exercise.equipment}
 				{onAdjustWeight}
