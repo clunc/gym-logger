@@ -2,7 +2,7 @@
 	import { onDestroy, onMount } from 'svelte';
 	import ExerciseCard from '$lib/components/ExerciseCard.svelte';
 	import HistoryList from '$lib/components/HistoryList.svelte';
-	import ThemeSelect from '$lib/components/ThemeSelect.svelte';
+	import ThemeToggle from '$lib/components/ThemeToggle.svelte';
 	import RestTimer from '$lib/components/RestTimer.svelte';
 	import { appendHistory, deleteHistoryEntry, fetchHistory } from '$lib/api/history';
 	import {
@@ -595,7 +595,7 @@
 				<span class="pill-text">{monthlyAccordance}% month</span>
 			</div>
 		</div>
-		<ThemeSelect />
+		<ThemeToggle />
 	</nav>
 
 	{#if !ready}
