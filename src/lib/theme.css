@@ -2,40 +2,40 @@
 	color-scheme: light dark;
 	background-color: var(--page-bottom);
 
-	--page-top: light-dark(#f8fbff, #121b2a);
-	--page-middle: light-dark(#f4f7fb, #0e1623);
-	--page-bottom: light-dark(#eef2f7, #0b111c);
-	--surface: light-dark(#fff, #1a2535);
-	--inset: light-dark(#f8fafc, #131c29);
-	--neutral-bg: light-dark(#e2e8f0, #2a384c);
-	--text: light-dark(#0f172a, #edf2f9);
-	--muted: light-dark(#526174, #b0bfd1);
-	--border: light-dark(#e2e8f0, #334256);
-	--control-border: light-dark(#8996a9, #75869c);
-	--focus: light-dark(#0064d8, #92c1ff);
+	--page-top: light-dark(#f8fbff, #1e1e1e);
+	--page-middle: light-dark(#f4f7fb, #1e1e1e);
+	--page-bottom: light-dark(#eef2f7, #1e1e1e);
+	--surface: light-dark(#fff, #252526);
+	--inset: light-dark(#f8fafc, #303030);
+	--neutral-bg: light-dark(#e2e8f0, #383838);
+	--text: light-dark(#0f172a, #d4d4d4);
+	--muted: light-dark(#526174, #b0b0b0);
+	--border: light-dark(#e2e8f0, #484848);
+	--control-border: light-dark(#8996a9, #797979);
+	--focus: light-dark(#0064d8, #75beff);
 
-	--info-bg: light-dark(#eff6ff, #182f4b);
-	--info-text: light-dark(#1d4ed8, #a4cdff);
-	--info-border: light-dark(#bfdbfe, #36577f);
-	--month-bg: light-dark(#eef2ff, #2c2b4a);
-	--month-text: light-dark(#4338ca, #cec8ff);
-	--month-border: light-dark(#c7d2fe, #514f7c);
-	--warning-bg: light-dark(#fff4e5, #3c2b17);
-	--warning-text: light-dark(#924600, #ffd08b);
-	--warning-border: light-dark(#fed7aa, #70532c);
-	--success-bg: light-dark(#ecfdf3, #19382d);
-	--success-text: light-dark(#166534, #98e3b4);
-	--success-border: light-dark(#83b899, #438262);
-	--danger-bg: light-dark(#fef2f2, #40242e);
-	--danger-text: light-dark(#b91c1c, #ffb6bc);
-	--danger-border: light-dark(#fecdd3, #804651);
+	--info-bg: light-dark(#eff6ff, #273239);
+	--info-text: light-dark(#1d4ed8, #82b7da);
+	--info-border: light-dark(#bfdbfe, #547383);
+	--month-bg: light-dark(#eef2ff, #352f36);
+	--month-text: light-dark(#4338ca, #d1a1cc);
+	--month-border: light-dark(#c7d2fe, #695369);
+	--warning-bg: light-dark(#fff4e5, #373227);
+	--warning-text: light-dark(#924600, #d7ba7d);
+	--warning-border: light-dark(#fed7aa, #776947);
+	--success-bg: light-dark(#ecfdf3, #2b342b);
+	--success-text: light-dark(#166534, #b5cea8);
+	--success-border: light-dark(#83b899, #64775b);
+	--danger-bg: light-dark(#fef2f2, #3b2e2b);
+	--danger-text: light-dark(#b91c1c, #f2a08c);
+	--danger-border: light-dark(#fecdd3, #8c645a);
 
-	--action: light-dark(#0964cb, #8cbcff);
-	--action-pressed: light-dark(#074fa5, #6ea6f2);
-	--undo: light-dark(#c02f30, #ff9a9d);
-	--undo-pressed: light-dark(#9e2225, #f37f84);
-	--on-action: light-dark(#fff, #101b2b);
-	--disabled: light-dark(#e2e8f0, #334256);
+	--action: light-dark(#0964cb, #0e639c);
+	--action-pressed: light-dark(#074fa5, #1172a8);
+	--undo: light-dark(#c02f30, #884537);
+	--undo-pressed: light-dark(#9e2225, #71392f);
+	--on-action: light-dark(#fff, #ffffff);
+	--disabled: light-dark(#e2e8f0, #383838);
 }
 
 :focus-visible {
