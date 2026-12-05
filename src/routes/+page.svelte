@@ -2,6 +2,7 @@
 	import { onDestroy, onMount } from 'svelte';
 	import ExerciseCard from '$lib/components/ExerciseCard.svelte';
 	import HistoryList from '$lib/components/HistoryList.svelte';
+	import ThemeSelect from '$lib/components/ThemeSelect.svelte';
 	import RestTimer from '$lib/components/RestTimer.svelte';
 	import { appendHistory, deleteHistoryEntry, fetchHistory } from '$lib/api/history';
 	import {
@@ -594,6 +595,7 @@
 				<span class="pill-text">{monthlyAccordance}% month</span>
 			</div>
 		</div>
+		<ThemeSelect />
 	</nav>
 
 	{#if !ready}
@@ -700,9 +702,9 @@
 
 	:global(body) {
 		font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-		background: linear-gradient(180deg, #f8fbff 0%, #f4f7fb 40%, #eef2f7 100%);
+		background: linear-gradient(180deg, var(--page-top) 0%, var(--page-middle) 40%, var(--page-bottom) 100%);
 		padding-bottom: 120px;
-		color: #0f172a;
+		color: var(--text);
 	}
 
 	.page {
@@ -710,17 +712,18 @@
 	}
 
 	.navbar {
-		background: #ffffff;
-		color: #0f172a;
+		background: var(--surface);
+		color: var(--text);
 		padding: 14px 20px;
-		display: flex;
-		justify-content: space-between;
+		display: grid;
+		grid-template-columns: 1fr auto auto;
+		gap: 16px;
 		align-items: center;
 		position: sticky;
 		top: 0;
 		z-index: 100;
 		box-shadow: 0 2px 12px rgba(15, 23, 42, 0.08);
-		border-bottom: 1px solid #e2e8f0;
+		border-bottom: 1px solid var(--border);
 	}
 
 	.navbar h1 {
@@ -740,7 +743,7 @@
 		font-weight: 700;
 		letter-spacing: 0.08em;
 		text-transform: uppercase;
-		color: #64748b;
+		color: var(--muted);
 	}
 
 	.pill {
@@ -751,28 +754,28 @@
 		border-radius: 999px;
 		font-size: 13px;
 		font-weight: 600;
-		background: #e2e8f0;
-		color: #334155;
+		background: var(--neutral-bg);
+		color: var(--text);
 		box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
-		border: 1px solid rgba(148, 163, 184, 0.4);
+		border: 1px solid var(--border);
 	}
 
 	.pill.streak.on {
-		background: #fff4e5;
-		color: #b45309;
-		border-color: #fed7aa;
+		background: var(--warning-bg);
+		color: var(--warning-text);
+		border-color: var(--warning-border);
 	}
 
 	.pill.streak.off {
-		background: #e2e8f0;
-		color: #475569;
-		border-color: #cbd5e1;
+		background: var(--neutral-bg);
+		color: var(--muted);
+		border-color: var(--control-border);
 	}
 
 	.pill.neutral {
-		background: #eef2ff;
-		color: #4338ca;
-		border-color: #c7d2fe;
+		background: var(--month-bg);
+		color: var(--month-text);
+		border-color: var(--month-border);
 	}
 
 	.pill-icon {
@@ -791,14 +794,14 @@
 	}
 
 	.loading {
-		color: #666;
+		color: var(--muted);
 		text-align: center;
 	}
 
 	.alert {
-		background: #fff4e5;
-		color: #9c4a00;
-		border: 1px solid #ffd7a8;
+		background: var(--warning-bg);
+		color: var(--warning-text);
+		border: 1px solid var(--warning-border);
 		border-radius: 8px;
 		padding: 10px 12px;
 		margin-bottom: 12px;
@@ -814,12 +817,12 @@
 	}
 
 	.status-button {
-		border: 1px solid #cbd5e1;
-		background: #ffffff;
+		border: 1px solid var(--control-border);
+		background: var(--surface);
 		border-radius: 10px;
 		padding: 10px 12px;
 		font-weight: 700;
-		color: #0f172a;
+		color: var(--text);
 		cursor: pointer;
 		box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
 		transition: transform 0.05s ease, box-shadow 0.1s ease;
@@ -832,19 +835,16 @@
 		box-shadow: 0 10px 24px rgba(15, 23, 42, 0.08);
 	}
 
-	.status-button.active {
-	}
-
 	.status-button.sick.active {
-		background: #fef2f2;
-		border-color: #fecdd3;
-		color: #b91c1c;
+		background: var(--danger-bg);
+		border-color: var(--danger-border);
+		color: var(--danger-text);
 	}
 
 	.status-button.vacation.active {
-		background: #eff6ff;
-		border-color: #bfdbfe;
-		color: #1d4ed8;
+		background: var(--info-bg);
+		border-color: var(--info-border);
+		color: var(--info-text);
 	}
 
 	.summary-cards {
@@ -855,15 +855,15 @@
 	}
 
 	.summary-card {
-		background: #ffffff;
-		border: 1px solid #e2e8f0;
+		background: var(--surface);
+		border: 1px solid var(--border);
 		border-radius: 14px;
 		padding: 14px 16px;
 		box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
 	}
 
 	.card-label {
-		color: #475569;
+		color: var(--muted);
 		font-size: 13px;
 		font-weight: 600;
 		margin-bottom: 6px;
@@ -872,11 +872,11 @@
 	.card-value {
 		font-size: 28px;
 		font-weight: 800;
-		color: #0f172a;
+		color: var(--text);
 	}
 
 	.card-sub {
-		color: #64748b;
+		color: var(--muted);
 		font-size: 13px;
 		margin-top: 4px;
 	}
@@ -887,13 +887,13 @@
 		}
 
 		.navbar {
-			flex-direction: column;
-			align-items: flex-start;
+			grid-template-columns: 1fr auto;
 			gap: 8px;
 		}
 
 		.nav-badges {
-			width: 100%;
+			grid-column: 1 / -1;
+			grid-row: 2;
 			justify-content: flex-start;
 			flex-wrap: wrap;
 		}

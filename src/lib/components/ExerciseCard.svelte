@@ -133,17 +133,17 @@
 
 <style>
 	.card {
-		background: white;
+		background: var(--surface);
 		border-radius: 12px;
 		margin-bottom: 15px;
 		box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
 		overflow: hidden;
-		border: 1px solid #eef1f6;
+		border: 1px solid var(--border);
 	}
 
 	.card-header {
 		padding: 14px 16px;
-		border-bottom: 1px solid #f3f4f6;
+		border-bottom: 1px solid var(--border);
 		display: flex;
 		align-items: flex-start;
 		justify-content: space-between;
@@ -167,7 +167,7 @@
 		font-size: 18px;
 		font-weight: 600;
 		margin-bottom: 4px;
-		color: #172133;
+		color: var(--text);
 	}
 
 	.pill-group {
@@ -180,7 +180,7 @@
 
 	.card-subtitle {
 		font-size: 13px;
-		color: #999;
+		color: var(--muted);
 	}
 
 	.card-body {
@@ -195,9 +195,9 @@
 		font-weight: 800;
 		padding: 8px 10px;
 		border-radius: 999px;
-		border: 1px solid #e2e8f0;
-		background: #eff6ff;
-		color: #1d4ed8;
+		border: 1px solid var(--border);
+		background: var(--info-bg);
+		color: var(--info-text);
 		white-space: nowrap;
 	}
 
@@ -206,34 +206,34 @@
 		font-weight: 700;
 		padding: 7px 10px;
 		border-radius: 999px;
-		border: 1px solid #e2e8f0;
-		background: #f8fafc;
-		color: #0f172a;
+		border: 1px solid var(--border);
+		background: var(--inset);
+		color: var(--text);
 		white-space: nowrap;
 		width: fit-content;
 	}
 
 	.next-pill.increase {
-		background: #ecfdf3;
-		border-color: #bbf7d0;
-		color: #166534;
+		background: var(--success-bg);
+		border-color: var(--success-border);
+		color: var(--success-text);
 	}
 
 	.next-pill.decrease {
-		background: #fef2f2;
-		border-color: #fecdd3;
-		color: #b91c1c;
+		background: var(--danger-bg);
+		border-color: var(--danger-border);
+		color: var(--danger-text);
 	}
 
 	.next-pill.hold-low {
-		background: #fff1f2;
-		border-color: #fecdd3;
-		color: #b91c1c;
+		background: var(--danger-bg);
+		border-color: var(--danger-border);
+		color: var(--danger-text);
 	}
 
 	.next-pill.hold-high {
-		background: #ecfdf3;
-		border-color: #bbf7d0;
-		color: #166534;
+		background: var(--success-bg);
+		border-color: var(--success-border);
+		color: var(--success-text);
 	}
 </style>

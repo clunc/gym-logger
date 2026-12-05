@@ -15,8 +15,8 @@
 		bottom: 16px;
 		left: 50%;
 		transform: translateX(-50%);
-		background: #007aff;
-		color: white;
+		background: var(--action);
+		color: var(--on-action);
 		padding: 14px 28px;
 		border-radius: 999px;
 		font-size: 22px;
@@ -30,11 +30,13 @@
 	}
 
 	.rest-timer.warning {
-		background: #ff9500;
+		background: var(--warning-bg);
+		color: var(--warning-text);
 	}
 
 	.rest-timer.done {
-		background: #4caf50;
+		background: var(--success-bg);
+		color: var(--success-text);
 	}
 
 	@media (max-width: 540px) {

@@ -144,7 +144,7 @@
 							cy="36"
 							r={item.diameter / 2}
 							fill={item.fill}
-							stroke="rgba(15, 23, 42, 0.2)"
+							stroke="var(--control-border)"
 							stroke-width="1"
 						/>
 						<text
@@ -174,7 +174,7 @@
 		flex-direction: column;
 		gap: 10px;
 		padding: 12px 6px;
-		border-bottom: 1px solid #f0f0f0;
+		border-bottom: 1px solid var(--border);
 	}
 
 	.set-row:last-child {
@@ -190,7 +190,7 @@
 
 	.set-number {
 		font-weight: 700;
-		color: #233143;
+		color: var(--text);
 		font-size: 14px;
 		letter-spacing: 0.02em;
 	}
@@ -222,7 +222,7 @@
 	.plate-label {
 		font-size: 11px;
 		font-weight: 700;
-		color: #64748b;
+		color: var(--muted);
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
 		margin-right: 4px;
@@ -236,9 +236,9 @@
 		border-radius: 999px;
 		font-size: 11px;
 		font-weight: 700;
-		color: #0f172a;
-		border: 1px solid rgba(15, 23, 42, 0.12);
-		background: #e2e8f0;
+		color: var(--text);
+		border: 1px solid var(--border);
+		background: var(--neutral-bg);
 	}
 
 	.plate-stack {
@@ -254,8 +254,8 @@
 		align-items: center;
 		padding: 10px 12px;
 		border-radius: 14px;
-		border: 1px solid #e2e8f0;
-		background: #f8fafc;
+		border: 1px solid var(--border);
+		background: var(--inset);
 		width: 100%;
 		overflow-x: auto;
 	}
@@ -270,7 +270,7 @@
 
 	.set-input-label {
 		font-size: 12px;
-		color: #5f6b7a;
+		color: var(--muted);
 		font-weight: 600;
 	}
 
@@ -281,8 +281,8 @@
 	}
 
 	.adjust-btn {
-		background: #007aff;
-		color: white;
+		background: var(--action);
+		color: var(--on-action);
 		border: none;
 		width: 44px;
 		height: 44px;
@@ -300,13 +300,14 @@
 	}
 
 	.adjust-btn:active {
-		background: #0051d5;
+		background: var(--action-pressed);
 		transform: translateY(1px);
 		box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
 	}
 
 	.adjust-btn:disabled {
-		background: #c8cdd6;
+		background: var(--disabled);
+		color: var(--muted);
 		cursor: not-allowed;
 		box-shadow: none;
 	}
@@ -314,14 +315,15 @@
 	.set-input {
 		flex: 1;
 		padding: 12px 10px;
-		border: 1px solid #d8dde6;
+		border: 1px solid var(--control-border);
 		border-radius: 12px;
 		font-size: 18px;
 		text-align: center;
 		min-width: 90px;
 		width: 100%;
 		min-height: 48px;
-		color: #18212f;
+		background: var(--inset);
+		color: var(--text);
 		box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.04);
 		appearance: textfield;
 		box-sizing: border-box;
@@ -333,20 +335,20 @@
 		margin: 0;
 	}
 
-	.set-input:focus {
-		outline: none;
-		border-color: #007aff;
-		box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.15);
+	.set-input:focus-visible {
+		border-color: var(--focus);
+		outline: 2px solid var(--focus);
+		outline-offset: 2px;
 	}
 
 	.set-input.completed {
-		background: #e8f5e9;
-		border-color: #4caf50;
+		background: var(--success-bg);
+		border-color: var(--success-border);
 	}
 
 	.log-btn {
-		background: #007aff;
-		color: white;
+		background: var(--action);
+		color: var(--on-action);
 		border: none;
 		padding: 0;
 		width: 44px;
@@ -364,23 +366,24 @@
 	}
 
 	.log-btn:active {
-		background: #0051d5;
+		background: var(--action-pressed);
 		transform: translateY(1px);
 		box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
 	}
 
 	.log-btn.undo-btn {
-		background: #ff3b30;
+		background: var(--undo);
 		box-shadow: 0 2px 4px rgba(0, 0, 0, 0.12);
 	}
 
 	.log-btn.undo-btn:active {
-		background: #d32f2f;
+		background: var(--undo-pressed);
 		box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
 	}
 
 	.log-btn:disabled {
-		background: #c8cdd6;
+		background: var(--disabled);
+		color: var(--muted);
 		cursor: not-allowed;
 		box-shadow: none;
 	}

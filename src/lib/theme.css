@@ -1,0 +1,44 @@
+:root {
+	color-scheme: light dark;
+	background-color: var(--page-bottom);
+
+	--page-top: light-dark(#f8fbff, #121b2a);
+	--page-middle: light-dark(#f4f7fb, #0e1623);
+	--page-bottom: light-dark(#eef2f7, #0b111c);
+	--surface: light-dark(#fff, #1a2535);
+	--inset: light-dark(#f8fafc, #131c29);
+	--neutral-bg: light-dark(#e2e8f0, #2a384c);
+	--text: light-dark(#0f172a, #edf2f9);
+	--muted: light-dark(#526174, #b0bfd1);
+	--border: light-dark(#e2e8f0, #334256);
+	--control-border: light-dark(#8996a9, #75869c);
+	--focus: light-dark(#0064d8, #92c1ff);
+
+	--info-bg: light-dark(#eff6ff, #182f4b);
+	--info-text: light-dark(#1d4ed8, #a4cdff);
+	--info-border: light-dark(#bfdbfe, #36577f);
+	--month-bg: light-dark(#eef2ff, #2c2b4a);
+	--month-text: light-dark(#4338ca, #cec8ff);
+	--month-border: light-dark(#c7d2fe, #514f7c);
+	--warning-bg: light-dark(#fff4e5, #3c2b17);
+	--warning-text: light-dark(#924600, #ffd08b);
+	--warning-border: light-dark(#fed7aa, #70532c);
+	--success-bg: light-dark(#ecfdf3, #19382d);
+	--success-text: light-dark(#166534, #98e3b4);
+	--success-border: light-dark(#83b899, #438262);
+	--danger-bg: light-dark(#fef2f2, #40242e);
+	--danger-text: light-dark(#b91c1c, #ffb6bc);
+	--danger-border: light-dark(#fecdd3, #804651);
+
+	--action: light-dark(#0964cb, #8cbcff);
+	--action-pressed: light-dark(#074fa5, #6ea6f2);
+	--undo: light-dark(#c02f30, #ff9a9d);
+	--undo-pressed: light-dark(#9e2225, #f37f84);
+	--on-action: light-dark(#fff, #101b2b);
+	--disabled: light-dark(#e2e8f0, #334256);
+}
+
+:focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: 2px;
+}

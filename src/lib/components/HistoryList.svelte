@@ -39,11 +39,11 @@
 		font-size: 18px;
 		font-weight: 600;
 		margin-bottom: 15px;
-		color: #333;
+		color: var(--text);
 	}
 
 	.history-card {
-		background: white;
+		background: var(--surface);
 		border-radius: 12px;
 		margin-bottom: 10px;
 		padding: 15px 16px;
@@ -60,30 +60,30 @@
 
 	.history-exercise {
 		font-weight: 600;
-		color: #333;
+		color: var(--text);
 	}
 
 	.history-exercise.sick {
-		color: #b91c1c;
+		color: var(--danger-text);
 	}
 
 	.history-exercise.vacation {
-		color: #1d4ed8;
+		color: var(--info-text);
 	}
 
 	.history-date {
 		font-size: 13px;
-		color: #999;
+		color: var(--muted);
 	}
 
 	.history-set {
 		font-size: 14px;
-		color: #666;
+		color: var(--muted);
 		padding: 4px 0;
 	}
 
 	.history-set.sick-note {
-		color: #b91c1c;
+		color: var(--danger-text);
 		font-weight: 600;
 	}
 
