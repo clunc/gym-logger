@@ -4,14 +4,7 @@
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta name="color-scheme" content="light dark" />
-		<script>
-			try {
-				const theme = localStorage.getItem('gym-logger/theme');
-				if (theme === 'light' || theme === 'dark') document.documentElement.style.colorScheme = theme;
-			} catch {
-				// Use the system preference when storage is unavailable.
-			}
-		</script>
+		<script src="/platform-theme.js" data-legacy="gym-logger/theme"></script>
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">
