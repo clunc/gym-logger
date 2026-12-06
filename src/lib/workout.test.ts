@@ -1,5 +1,5 @@
 // Zero-config regression test for progression. Run with: npm test
-import { computeProgression, createSession, resolveWorkoutTemplate } from './workout.ts';
+import { backOffWeight, computeProgression, createSession, resolveWorkoutTemplate, workoutTemplate } from './workout.ts';
 import { dayTemplate, parseTrainingWeek, planProgress } from './trainingPlan.ts';
 import { WEIGHT_INCREMENT_KG } from './plates.ts';
 import type { HistoryEntry, SessionExercise } from './types.ts';
@@ -52,6 +52,21 @@ check(
 // Mid reps: no change.
 const rHold = computeProgression(lift('Bench Press', 100), history('Bench Press', 100, 8), TODAY);
 check('mid-range reps hold the weight', rHold.progression.action === 'maintain', JSON.stringify(rHold.progression));
+
+// Top-set lifts (squat, bench, deadlift, press) progress on set 1 with planned back-offs.
+const squat = workoutTemplate.find((e) => e.name === 'Squats')!;
+const squatDay = (date: string, sets: [number, number][]): HistoryEntry[] =>
+	sets.map(([weight, reps], i) => ({ type: 'workout', exercise: 'Squats', setNumber: i + 1, weight, reps, occurrenceDate: date, timestamp: date + 'T18:00:00.000Z' }));
+const fadeHold = computeProgression(squat, squatDay('2026-06-01', [[90, 8], [90, 6], [90, 5]]), TODAY);
+check('top set at 8 with a back-off below range holds the load', fadeHold.progression.action === 'maintain' && fadeHold.baseWeight === 90, JSON.stringify(fadeHold.progression));
+const cleanTop = computeProgression(squat, squatDay('2026-06-01', [[85, 8], [76, 8], [76, 7]]), TODAY);
+check('top set at 8 with back-offs in range adds load', cleanTop.progression.action === 'increase' && cleanTop.baseWeight > 85 && cleanTop.baseWeight <= 88, JSON.stringify(cleanTop.progression));
+const oneMiss = computeProgression(squat, squatDay('2026-06-01', [[90, 5], [81, 6], [81, 6]]), TODAY);
+check('one missed top set holds the load', oneMiss.progression.action === 'maintain', JSON.stringify(oneMiss.progression));
+const twoMiss = computeProgression(squat, [...squatDay('2026-05-25', [[90, 5], [81, 6], [81, 6]]), ...squatDay('2026-06-01', [[90, 4], [81, 6], [81, 5]])], TODAY);
+check('two missed top sets reset ~10%', twoMiss.progression.action === 'decrease' && twoMiss.baseWeight === 81, JSON.stringify(twoMiss.progression));
+const squatSession = createSession(squatDay('2026-06-01', [[85, 7], [76, 7], [76, 6]]), [squat], '2026-06-28')[0];
+check('back-off sets default to 90% of the top set', squatSession.sets[0].weight === 85 && squatSession.sets[1].weight === backOffWeight(85) && squatSession.sets[2].weight === backOffWeight(85), JSON.stringify(squatSession.sets));
 
 // Logging after midnight must keep the selected workout and the actual entry time distinct.
 const justAfterMidnight = new Date(2026, 2, 30, 0, 15);

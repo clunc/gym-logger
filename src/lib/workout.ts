@@ -5,22 +5,24 @@ import { entryDay, localDay, shiftDay } from './workoutDay';
 
 export const SETS_PER_EXERCISE = 3;
 export const REST_SECONDS = 90;
+/** Back-off sets of a top-set lift run at this share of the top set's load. */
+export const BACK_OFF_RATIO = 0.9;
 
 export type ExerciseNames = Record<string, string>;
 
 export const workoutTemplate: SessionExercise[] = [
-	{ name: 'Deadlifts', sets: [], defaultWeight: 90, defaultReps: 5, equipment: 'barbell' },
-	{ name: 'Squats', repRange: [5, 6], sets: [], defaultWeight: 80, defaultReps: 5, equipment: 'barbell' },
-	{ name: 'Shoulder Press', sets: [], defaultWeight: 50, defaultReps: 5, equipment: 'barbell' },
+	{ name: 'Deadlifts', repRange: [4, 6], topSet: true, sets: [], defaultWeight: 90, defaultReps: 5, equipment: 'barbell' },
+	{ name: 'Squats', repRange: [6, 8], topSet: true, sets: [], defaultWeight: 80, defaultReps: 5, equipment: 'barbell' },
+	{ name: 'Shoulder Press', repRange: [6, 8], topSet: true, sets: [], defaultWeight: 50, defaultReps: 5, equipment: 'barbell' },
 	{ name: 'Chin Up', sets: [], defaultWeight: 0, defaultReps: 5, equipment: 'weighted' },
-	{ name: 'Bench Press', sets: [], defaultWeight: 63, defaultReps: 5, equipment: 'barbell' },
-	{ name: 'Chest Supported Lever Rows', sets: [], defaultWeight: 54, defaultReps: 5, equipment: 'one-sided' },
+	{ name: 'Bench Press', repRange: [6, 8], topSet: true, sets: [], defaultWeight: 63, defaultReps: 5, equipment: 'barbell' },
+	{ name: 'Chest Supported Lever Rows', repRange: [8, 12], sets: [], defaultWeight: 54, defaultReps: 5, equipment: 'one-sided' },
 	{ name: 'Lateral Raises', sets: [], defaultWeight: 4, defaultReps: 12, setCount: 2, optional: true, equipment: 'dumbbell' },
 	{ name: 'Face Pulls', sets: [], defaultWeight: 15, defaultReps: 12, setCount: 2, optional: true, equipment: 'machine' },
 	{ name: 'Y-Raises', sets: [], defaultWeight: 4, defaultReps: 12, setCount: 2, optional: true, equipment: 'dumbbell' },
-	{ name: 'Ab Rollout', sets: [], defaultWeight: 0, defaultReps: 10, setCount: 2, optional: true, equipment: 'bodyweight' },
+	{ name: 'Ab Rollout', repRange: [6, 12], sets: [], defaultWeight: 0, defaultReps: 10, setCount: 2, optional: true, equipment: 'bodyweight' },
 	{ name: 'Weighted Knee Raises', sets: [], defaultWeight: 0, defaultReps: 10, setCount: 2, optional: true, equipment: 'weighted' },
-	{ name: 'Bulgarian Split Squat', sets: [], defaultWeight: 0, defaultReps: 6, unit: 'per leg', equipment: 'dumbbell' },
+	{ name: 'Bulgarian Split Squat', repRange: [8, 12], sets: [], defaultWeight: 0, defaultReps: 6, unit: 'per leg', equipment: 'dumbbell' },
 	{ name: 'Parallel-Bar Dip', sets: [], defaultWeight: 0, defaultReps: 6, equipment: 'weighted' },
 	{ name: 'Step-Up', sets: [], defaultWeight: 0, defaultReps: 6, repRange: [6, 8], unit: 'per leg', equipment: 'dumbbell' },
 	{ name: 'Standing Cable Chop', sets: [], defaultWeight: 0, defaultReps: 8, repRange: [8, 12], unit: 'per side', equipment: 'machine' },
@@ -71,7 +73,9 @@ export function createSession(
 			const log = todaysLogs.get(setNumber);
 			return {
 				setNumber,
-				weight: log?.weight ?? defaults?.baseWeight ?? lastCarry?.weight ?? template.defaultWeight,
+				weight: log?.weight ?? (template.topSet && setNumber > 1 && defaults
+					? backOffWeight(defaults.baseWeight)
+					: defaults?.baseWeight ?? lastCarry?.weight ?? template.defaultWeight),
 				reps: log?.reps ?? defaults?.defaultReps ?? template.defaultReps,
 				...(carry && { distanceMeters: log?.distanceMeters ?? lastCarry?.distanceMeters ?? 20 }),
 				completed: !!log,
@@ -93,6 +97,8 @@ type ExerciseSession = {
 	averageReps: number;
 	minReps: number;
 	maxReps: number;
+	topWeight: number;
+	topReps: number;
 };
 
 type RepRange = {
@@ -112,7 +118,7 @@ export function getRepRange(exercise: SessionExercise): RepRange {
 		exerciseName.toLowerCase().includes('face pull') ||
 		exerciseName.toLowerCase().includes('y-raise');
 	if (accessoryHighRep) {
-		return { lower: 12, upper: 15 };
+		return { lower: 12, upper: 20 };
 	}
 	return { lower: 6, upper: 10 };
 }
@@ -166,13 +172,21 @@ export function computeProgression(
 	);
 	const lastComplete = sessions.find((session) => session.complete);
 	const baseWeight = lastComplete
-		? lastComplete.averageWeight
+		? template.topSet ? lastComplete.topWeight : lastComplete.averageWeight
 		: latestEntry
 			? latestEntry.weight
 			: template.defaultWeight;
 
 	const completeSessions = sessions.filter((session) => session.complete);
 	const [latestComplete] = completeSessions;
+
+	if (template.topSet) {
+		const advice = topSetProgression(completeSessions, repRange, baseWeight);
+		const defaultReps = advice.action === 'increase' ? repRange.lower
+			: advice.action === 'decrease' ? repRange.upper
+			: clamp(latestComplete?.topReps ?? lastReps ?? template.defaultReps, repRange.lower, repRange.upper);
+		return { baseWeight: advice.suggestedWeight, defaultReps, progression: advice };
+	}
 
 	const hitsUpperBound =
 		latestComplete && latestComplete.minReps >= repRange.upper && latestComplete.complete;
@@ -229,6 +243,45 @@ export function computeProgression(
 	return { baseWeight: advice.suggestedWeight, defaultReps, progression: advice };
 }
 
+export function backOffWeight(topWeight: number) {
+	return roundDownToIncrement(topWeight * BACK_OFF_RATIO);
+}
+
+/**
+ * Top-set lifts progress on set 1 only: back-off sets are planned lighter, so normal
+ * fatigue across sets no longer blocks progress. Load goes up once the top set reaches
+ * the top of the range and the back-offs stay in range; it comes down ~10% only after
+ * the top set misses the range in two consecutive complete sessions.
+ */
+function topSetProgression(completeSessions: ExerciseSession[], repRange: RepRange, baseWeight: number): ProgressionAdvice {
+	const [latest, previous] = completeSessions;
+	if (!latest) {
+		return { action: 'maintain', message: 'No full sessions logged yet — start with the base weight.', previousWeight: baseWeight, suggestedWeight: baseWeight };
+	}
+	const backOffs = latest.sets.filter((set) => set.setNumber > 1);
+	const backOffsHold = backOffs.every((set) => set.reps >= repRange.lower);
+	if (latest.topReps >= repRange.upper && backOffsHold) {
+		return {
+			action: 'increase',
+			message: `Top set reached ${repRange.upper} reps with back-offs in range — nudged weight up by ~2.5%.`,
+			previousWeight: baseWeight,
+			suggestedWeight: roundUpToIncrement(Math.max(baseWeight * 1.025, baseWeight + WEIGHT_INCREMENT_KG))
+		};
+	}
+	if (latest.topReps < repRange.lower && previous && previous.topReps < repRange.lower && baseWeight > 0) {
+		return {
+			action: 'decrease',
+			message: `Top set below ${repRange.lower} reps two sessions running — reset ~10% to rebuild.`,
+			previousWeight: baseWeight,
+			suggestedWeight: roundDownToIncrement(baseWeight * 0.9)
+		};
+	}
+	const reason = latest.topReps >= repRange.upper
+		? `back-off sets at ${Math.round(BACK_OFF_RATIO * 100)}% must stay at ${repRange.lower}+ reps`
+		: `top set aims for ${repRange.upper} reps`;
+	return { action: 'maintain', message: `Hold this top-set load: ${reason}.`, previousWeight: baseWeight, suggestedWeight: baseWeight };
+}
+
 function summarizeExerciseSessions(
 	history: HistoryEntry[],
 	expectedSets: (day: string) => number = () => SETS_PER_EXERCISE
@@ -254,6 +307,7 @@ function summarizeExerciseSessions(
 		const reps = trimmedSets.map((set) => set.reps);
 		const minReps = reps.length ? Math.min(...reps) : 0;
 		const maxReps = reps.length ? Math.max(...reps) : 0;
+		const top = trimmedSets.find((set) => set.setNumber === 1) ?? trimmedSets[0];
 
 		return {
 			dateKey,
@@ -262,7 +316,9 @@ function summarizeExerciseSessions(
 			averageWeight: Number.isFinite(averageWeight) ? Number(averageWeight.toFixed(1)) : 0,
 			averageReps: Number.isFinite(averageReps) ? Number(averageReps.toFixed(1)) : 0,
 			minReps,
-			maxReps
+			maxReps,
+			topWeight: top?.weight ?? 0,
+			topReps: top?.reps ?? 0
 		};
 	});
 
