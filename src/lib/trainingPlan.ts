@@ -48,7 +48,18 @@ export function dayTemplate(catalog: SessionExercise[], week: TrainingWeek | nul
 	}
 	for (const slot of slots.main) add(slot, false);
 	for (const slot of slots.optional) add(slot, true);
-	return [...ordered, ...byName.values()];
+
+	// All exercises also follows the week's accessory order on days without a prescription.
+	const unscheduledAccessories: SessionExercise[] = [];
+	for (const { optional } of week) {
+		for (const [name] of optional) {
+			const exercise = byName.get(name);
+			if (!exercise) continue;
+			unscheduledAccessories.push(exercise);
+			byName.delete(name);
+		}
+	}
+	return [...ordered, ...byName.values(), ...unscheduledAccessories];
 }
 
 export function planProgress(session: SessionExercise[]) {

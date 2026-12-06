@@ -73,7 +73,7 @@ const week = parseTrainingWeek(JSON.stringify([
 	{ days: [2, 4], exercises: [['Ab Rollout', 2]] },
 	{ days: [3], exercises: [['Parallel-Bar Dip', 2], ['Chin Up', 2], ['Shoulder Press', 1]] },
 	{ days: [5], exercises: [['Deadlifts', 3]] },
-	{ days: [1, 3, 5], optional: true, exercises: [['Face Pulls', 2]] }
+	{ days: [1, 3, 5], optional: true, exercises: [['Y-Raises', 2], ['Face Pulls', 2]] }
 ]), catalog);
 const plan = (day: string, entries: HistoryEntry[] = []) => createSession(entries, dayTemplate(catalog, week, day), day, week);
 const trainingWeek = ['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06'];
@@ -86,7 +86,8 @@ for (const day of trainingWeek) {
 const wed = trainingWeek[2];
 const wedPlan = plan(wed).filter(e => e.plannedSets && !e.planOptional);
 check('prescriptions survive renames and preserve lift order', wedPlan.map(e => e.name).join('|') === 'Parallel-Bar Dip|Pull Up|Overhead Press');
-check('optional work follows the configured days', plan(wed).filter(e => e.planOptional).length === 1 && !plan(trainingWeek[1]).some(e => e.planOptional));
+check('optional work follows the configured days and order', plan(wed).filter(e => e.planOptional).map(e => e.name).join('|') === 'Y-Raises|Face Pulls' && !plan(trainingWeek[1]).some(e => e.planOptional));
+check('rest-day catalog preserves accessory order without prescribing sets', plan(trainingWeek[6]).slice(-2).every((e, i) => e.name === ['Y-Raises', 'Face Pulls'][i] && !e.plannedSets));
 const setOnWed = (exercise: string, setNumber: number): HistoryEntry => ({
 	...seed, exercise, setNumber, occurrenceDate: wed, timestamp: wed + 'T12:00:00Z'
 });
