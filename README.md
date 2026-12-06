@@ -11,6 +11,8 @@ npm run dev -- --open
 
 ## Weekly plan
 
+Share or bookmark `?view=day` for the day plan or `?view=all` for the full catalog. Include `day=YYYY-MM-DD` to open a specific workout date.
+
 Set `GYM_TRAINING_WEEK` to a JSON array of exercise groups to enable **Day plan**. Days run from Sunday (0) to Saturday (6). Each exercise uses its original catalog name, a set count, and an optional note. Groups marked `"optional": true` appear below the main session. Unscheduled days are rest days. **All exercises** opens the full catalog for the selected date.
 
 ```json

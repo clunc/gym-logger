@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { PageData } from './$types';
 	import { onDestroy, onMount } from 'svelte';
-	import { replaceState } from '$app/navigation';
+	import { afterNavigate, goto } from '$app/navigation';
 	import DayNavigation from '$lib/components/DayNavigation.svelte';
 	import { dayTemplate, planProgress } from '$lib/trainingPlan';
 	import { entryDay, entryTimes, localDay, shiftDay, validDay } from '$lib/workoutDay';
@@ -50,7 +50,7 @@
 	let monthlyWorkouts = 0;
 	let nextProgressions: (ProgressionAdvice | null)[] = [];
 	let oneRmEstimates: (OneRmEstimate | null)[] = [];
-	let view: 'day' | 'all' = data.trainingWeek ? 'day' : 'all';
+	$: view = data.view;
 	$: weekday = new Date(selectedDay + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long' });
 	$: groups = [
 		{ label: weekday + ' plan', exercises: currentSession.filter((exercise) => exercise.plannedSets && !exercise.planOptional) },
@@ -81,14 +81,26 @@
 
 	function selectDay(day: string) {
 		if (saving || day > localDay() || day === selectedDay) return;
-		selectedDay = day;
 		const url = new URL(window.location.href);
 		if (day === today) url.searchParams.delete('day');
 		else url.searchParams.set('day', day);
-		replaceState(url, {});
-		failed = null;
-		rebuildSession(false);
+		void goto(url, { replaceState: true, noScroll: true, keepFocus: true });
 	}
+
+	function selectView(event: Event) {
+		const url = new URL(window.location.href);
+		url.searchParams.set('view', (event.currentTarget as HTMLSelectElement).value);
+		void goto(url, { noScroll: true, keepFocus: true });
+	}
+
+	afterNavigate(({ to }) => {
+		const requested = to?.url.searchParams.get('day');
+		const day = requested && validDay(requested) && requested <= today ? requested : today;
+		if (selectedDay === day) return;
+		selectedDay = day;
+		failed = null;
+		if (historyLoaded) rebuildSession(false);
+	});
 
 	function swipeDays(node: HTMLElement) {
 		let start: Touch | undefined;
@@ -120,8 +132,6 @@
 
 	onMount(() => {
 		today = localDay();
-		const requested = new URL(window.location.href).searchParams.get('day');
-		selectedDay = requested && validDay(requested) && requested <= today ? requested : today;
 		restoreRestTimer();
 		void syncHistory();
 		pollInterval = setInterval(syncHistory, 15000);
@@ -225,7 +235,7 @@
 			if (!remove && (entry.type ?? 'workout') === 'workout') {
 				const exercise = currentSession.find((item) => item.name === entry.exercise);
 				const next = exercise?.sets.find((set) => set.setNumber === entry.setNumber + 1);
-				if (next && !next.completed) {
+				if (entryDay(entry) === selectedDay && next && !next.completed) {
 					next.weight = entry.weight;
 					next.reps = entry.reps;
 					if (entry.distanceMeters !== undefined) next.distanceMeters = entry.distanceMeters;
@@ -236,9 +246,11 @@
 				}
 			}
 		} catch (error) {
-			const conflict = error instanceof HistoryConflict;
-			failed = { entry, remove, message: conflict ? 'This set was already saved. Check the refreshed history.' :
-				remove ? 'Could not confirm removal.' : 'Could not confirm the save.' };
+			if (entryDay(entry) === selectedDay) {
+				const conflict = error instanceof HistoryConflict;
+				failed = { entry, remove, message: conflict ? 'This set was already saved. Check the refreshed history.' :
+					remove ? 'Could not confirm removal.' : 'Could not confirm the save.' };
+			}
 		} finally {
 			saving = false;
 		}
@@ -569,7 +581,7 @@
 				{#if data.trainingWeek}
 					<div class="plan-controls">
 						<label for="exercise-view">Exercise list</label>
-						<select id="exercise-view" bind:value={view}>
+						<select id="exercise-view" value={view} on:change={selectView}>
 							<option value="day">Day plan</option>
 							<option value="all">All exercises</option>
 						</select>
