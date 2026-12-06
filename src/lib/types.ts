@@ -38,8 +38,6 @@ export type SessionExercise = {
 	name: string;
 	canonical?: string;
 	repRange?: [number, number];
-	/** Set 1 is a top set; later sets are back-offs at BACK_OFF_RATIO of its load. */
-	topSet?: boolean;
 	unit?: 'per leg' | 'per side' | 'm';
 	plannedSets?: number;
 	planOptional?: boolean;
