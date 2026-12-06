@@ -1,7 +1,9 @@
 <script lang="ts">
+	import type { PageData } from './$types';
 	import { onDestroy, onMount } from 'svelte';
 	import { replaceState } from '$app/navigation';
 	import DayNavigation from '$lib/components/DayNavigation.svelte';
+	import { dayTemplate, planProgress } from '$lib/trainingPlan';
 	import { entryDay, entryTimes, localDay, shiftDay, validDay } from '$lib/workoutDay';
 	import ExerciseCard from '$lib/components/ExerciseCard.svelte';
 	import HistoryList from '$lib/components/HistoryList.svelte';
@@ -17,6 +19,7 @@
 	import type { HistoryEntry, ProgressionAdvice, SessionExercise } from '$lib/types';
 	import type { OneRmEstimate } from '$lib/workout';
 
+	export let data: PageData;
 	let history: HistoryEntry[] = [];
 	let currentSession: SessionExercise[] = [];
 	let resolvedTemplate: SessionExercise[] = workoutTemplate;
@@ -47,14 +50,19 @@
 	let monthlyWorkouts = 0;
 	let nextProgressions: (ProgressionAdvice | null)[] = [];
 	let oneRmEstimates: (OneRmEstimate | null)[] = [];
-	let coreSession: SessionExercise[] = [];
-	let optionalSession: SessionExercise[] = [];
+	let view: 'day' | 'all' = data.trainingWeek ? 'day' : 'all';
+	$: weekday = new Date(selectedDay + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long' });
+	$: groups = [
+		{ label: weekday + ' plan', exercises: currentSession.filter((exercise) => exercise.plannedSets && !exercise.planOptional) },
+		{ label: 'Optional exercises', exercises: currentSession.filter((exercise) => exercise.planOptional) },
+		{ label: currentSession.some(exercise => exercise.plannedSets) ? 'Other exercises' : 'All exercises', exercises: view === 'all' ? currentSession.filter((exercise) => !exercise.plannedSets) : [] }
+	];
 
 	function computeNextProgressions() {
 		return currentSession.map((exercise) => {
 			const template = resolvedTemplate.find((t) => t.name === exercise.name);
-			if (!template) return null;
-			return getNextSessionProgression(template, historyThroughDay, selectedDay);
+			if (!template || template.unit === 'm') return null;
+			return getNextSessionProgression(template, historyThroughDay, selectedDay, data.trainingWeek);
 		});
 	}
 
@@ -67,7 +75,7 @@
 	}
 
 	function rebuildSession(keepDrafts: boolean) {
-		const session = createSession(history, resolvedTemplate, selectedDay);
+		const session = createSession(history, dayTemplate(resolvedTemplate, data.trainingWeek, selectedDay), selectedDay, data.trainingWeek);
 		currentSession = keepDrafts ? mergeInProgressSession(session) : session;
 	}
 
@@ -155,7 +163,7 @@
 			if (failed) {
 				const {entry, remove} = failed;
 				const found = history.find((item) => sameEntry(item, entry));
-				if (remove ? !found : found?.weight === entry.weight && found?.reps === entry.reps) failed = null;
+				if (remove ? !found : found?.weight === entry.weight && found?.reps === entry.reps && found?.distanceMeters === entry.distanceMeters) failed = null;
 			}
 			syncRestTimerFromHistory();
 		} catch {
@@ -182,19 +190,20 @@
 		currentSession = [...currentSession];
 	}
 
-	function adjustReps(exerciseIdx: number, setIdx: number, delta: number) {
+	function adjustAmount(exerciseIdx: number, setIdx: number, delta: number) {
 		const set = currentSession[exerciseIdx].sets[setIdx];
 		if (set.completed) return;
 
-		set.reps = Math.max(0, (set.reps || 0) + delta);
-		currentSession = [...currentSession];
+		const amount = (set.distanceMeters ?? set.reps) || 0;
+		setAmountFromInput(exerciseIdx, setIdx, Math.max(set.distanceMeters === undefined ? 0 : 1, amount + delta));
 	}
 
-	function setRepsFromInput(exerciseIdx: number, setIdx: number, value: number | null) {
+	function setAmountFromInput(exerciseIdx: number, setIdx: number, value: number | null) {
 		const set = currentSession[exerciseIdx].sets[setIdx];
 		if (set.completed) return;
 
-		set.reps = value === null ? NaN : value;
+		if (set.distanceMeters !== undefined) set.distanceMeters = value ?? NaN;
+		else set.reps = value ?? NaN;
 		currentSession = [...currentSession];
 	}
 
@@ -219,6 +228,7 @@
 				if (next && !next.completed) {
 					next.weight = entry.weight;
 					next.reps = entry.reps;
+					if (entry.distanceMeters !== undefined) next.distanceMeters = entry.distanceMeters;
 					currentSession = [...currentSession];
 				}
 				if (!entry.recordedAt && entryDay(entry) === localDay()) {
@@ -250,7 +260,15 @@
 			alert('Enter a nonnegative weight and a whole number of reps.');
 			return;
 		}
-		return changeEntry(newEntry(exercise.name, set.setNumber, set.weight, set.reps), false);
+		const entry = newEntry(exercise.name, set.setNumber, set.weight, set.reps);
+		if (exercise.unit === 'm') {
+			if (!Number.isSafeInteger(set.distanceMeters) || (set.distanceMeters ?? 0) <= 0) {
+				alert('Enter the walking distance in whole metres.');
+				return;
+			}
+			entry.distanceMeters = set.distanceMeters;
+		}
+		return changeEntry(entry, false);
 	}
 
 	function undoSet(exerciseIdx: number, setIdx: number) {
@@ -371,7 +389,7 @@
 				if (!set.completed && !currentSet.completed) {
 					const weight = Number.isFinite(currentSet.weight) ? currentSet.weight : set.weight;
 					const reps = Number.isFinite(currentSet.reps) ? currentSet.reps : set.reps;
-					return { ...set, weight, reps };
+					return { ...set, weight, reps, distanceMeters: currentSet.distanceMeters ?? set.distanceMeters };
 				}
 
 				return set;
@@ -387,8 +405,6 @@
 		selectedDay;
 		nextProgressions = computeNextProgressions();
 		oneRmEstimates = computeOneRmEstimates();
-		coreSession = currentSession.filter((exercise) => !exercise.optional);
-		optionalSession = currentSession.filter((exercise) => exercise.optional);
 	}
 
 	$: dayHistory = history.filter((entry) => entryDay(entry) === selectedDay);
@@ -419,9 +435,12 @@
 	const weekKey = (date: Date) => startOfWeek(date).toDateString();
 
 	$: {
-		const allSets = currentSession.flatMap((exercise) => exercise.sets);
-		completedSets = allSets.filter((set) => set.completed).length;
-		totalSets = allSets.length;
+		const progress = data.trainingWeek ? planProgress(currentSession) : {
+			total: currentSession.reduce((sum, e) => sum + e.sets.length, 0),
+			completed: currentSession.reduce((sum, e) => sum + e.sets.filter(s => s.completed).length, 0)
+		};
+		completedSets = progress.completed;
+		totalSets = progress.total;
 		dayProgress = totalSets === 0 ? 0 : Math.round((completedSets / totalSets) * 100);
 	}
 
@@ -523,10 +542,10 @@
 			{/if}
 			<div class="summary-cards">
 				<div class="summary-card">
-					<div class="card-label">{dayLabel}</div>
-					<div class="card-value">{dayProgress}%</div>
+					<div class="card-label">{dayLabel}{data.trainingWeek ? ' · Plan' : ''}</div>
+					<div class="card-value">{!historyLoaded ? '—' : totalSets ? dayProgress + '%' : 'Rest'}</div>
 					<div class="card-sub">
-						{completedSets} / {totalSets} sets
+						{!historyLoaded ? 'Loading plan' : totalSets ? `${completedSets} / ${totalSets} ${data.trainingWeek ? 'planned sets' : 'sets'}` : 'No scheduled sets'}
 					</div>
 				</div>
 				<div class="summary-card">
@@ -547,45 +566,40 @@
 				</div>
 			</div>
 			<fieldset class="entries" disabled={saving || !historyLoaded} aria-busy={saving}>
-				{#if coreSession.length}
-					<div class="section-title">Core</div>
-					{#each coreSession as exercise}
-						{@const index = getExerciseIdxByName(exercise.name)}
-						<ExerciseCard
-							{exercise}
-							failedSet={failed?.entry.exercise === exercise.name ? failed : null}
-							exerciseIdx={index}
-							nextProgression={nextProgressions[index]}
-							oneRmEstimate={oneRmEstimates[index]}
-							onAdjustWeight={adjustWeight}
-							onAdjustReps={adjustReps}
-							onSetWeight={setWeightFromInput}
-							onSetReps={setRepsFromInput}
-							onLogSet={logSet}
-							onUndoSet={undoSet}
-						/>
-					{/each}
+				{#if data.trainingWeek}
+					<div class="plan-controls">
+						<label for="exercise-view">Exercise list</label>
+						<select id="exercise-view" bind:value={view}>
+							<option value="day">Day plan</option>
+							<option value="all">All exercises</option>
+						</select>
+					</div>
 				{/if}
-
-				{#if optionalSession.length}
-					<div class="section-title">Optional</div>
-					{#each optionalSession as exercise}
-						{@const index = getExerciseIdxByName(exercise.name)}
-						<ExerciseCard
-							{exercise}
-							failedSet={failed?.entry.exercise === exercise.name ? failed : null}
-							exerciseIdx={index}
-							nextProgression={nextProgressions[index]}
-							oneRmEstimate={oneRmEstimates[index]}
-							onAdjustWeight={adjustWeight}
-							onAdjustReps={adjustReps}
-							onSetWeight={setWeightFromInput}
-							onSetReps={setRepsFromInput}
-							onLogSet={logSet}
-							onUndoSet={undoSet}
-						/>
-					{/each}
+				{#if historyLoaded && !totalSets && view === 'day'}
+					<p class="rest-note">{weekday} is a rest day. Choose “All exercises” to log a workout.</p>
 				{/if}
+				{#each groups as group (group.label)}
+					{#if group.exercises.length}
+						<h2 class="section-title">{group.label}</h2>
+						{#each group.exercises as exercise (exercise.name)}
+							{@const index = getExerciseIdxByName(exercise.name)}
+							<ExerciseCard
+								{exercise}
+								showAll={view === 'all'}
+								failedSet={failed?.entry.exercise === exercise.name ? failed : null}
+								exerciseIdx={index}
+								nextProgression={nextProgressions[index]}
+								oneRmEstimate={oneRmEstimates[index]}
+								onAdjustWeight={adjustWeight}
+								onAdjustAmount={adjustAmount}
+								onSetWeight={setWeightFromInput}
+								onSetAmount={setAmountFromInput}
+								onLogSet={logSet}
+								onUndoSet={undoSet}
+							/>
+						{/each}
+					{/if}
+				{/each}
 
 				<HistoryList entries={dayHistory} {dayLabel} />
 				{#if failed && failed.entry.setNumber === 0}
@@ -719,6 +733,13 @@
 		text-align: center;
 	}
 
+	.plan-controls { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 14px; }
+	.plan-controls label { font-weight: 600; }
+	.plan-controls select {
+		min-height: 44px; padding: 0 10px; font: inherit; border-radius: 8px;
+		color: var(--text); background: var(--surface); border: 1px solid var(--control-border);
+	}
+	.rest-note { color: var(--muted); line-height: 1.5; margin: 0 0 16px; }
 	.entries { border: 0; min-width: 0; }
 	.alert {
 		background: var(--warning-bg);

@@ -4,6 +4,7 @@ export type HistoryEntry = {
 	setNumber: number;
 	weight: number;
 	reps: number;
+	distanceMeters?: number;
 	timestamp: string;
 	occurrenceDate?: string;
 	recordedAt?: string;
@@ -13,6 +14,7 @@ export type SetEntry = {
 	setNumber: number;
 	weight: number;
 	reps: number;
+	distanceMeters?: number;
 	completed: boolean;
 	timestamp: string | null;
 };
@@ -34,6 +36,12 @@ export type EquipmentType =
 
 export type SessionExercise = {
 	name: string;
+	canonical?: string;
+	repRange?: [number, number];
+	unit?: 'per leg' | 'per side' | 'm';
+	plannedSets?: number;
+	planOptional?: boolean;
+	planNote?: string;
 	sets: SetEntry[];
 	defaultWeight: number;
 	defaultReps: number;

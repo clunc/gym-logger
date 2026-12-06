@@ -9,6 +9,17 @@ npm install
 npm run dev -- --open
 ```
 
+## Weekly plan
+
+Set `GYM_TRAINING_WEEK` to a JSON array of exercise groups to enable **Day plan**. Days run from Sunday (0) to Saturday (6). Each exercise uses its original catalog name, a set count, and an optional note. Groups marked `"optional": true` appear below the main session. Unscheduled days are rest days. **All exercises** opens the full catalog for the selected date.
+
+```json
+[
+  { "days": [1, 4], "exercises": [["Bench Press", 2]] },
+  { "days": [4], "optional": true, "exercises": [["Face Pulls", 1]] }
+]
+```
+
 ## Scripts
 
 - `npm run dev` — start the dev server

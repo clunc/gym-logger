@@ -48,6 +48,9 @@ function initDb() {
 			db.exec(`ALTER TABLE history ADD COLUMN ${column} TEXT`);
 		}
 	}
+	if (!columns.some((col) => col.name === 'distanceMeters')) {
+		db.exec('ALTER TABLE history ADD COLUMN distanceMeters INTEGER');
+	}
 	db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_history_day_set
 		ON history (exercise, setNumber, occurrenceDate) WHERE occurrenceDate IS NOT NULL`);
 
@@ -162,12 +165,12 @@ export async function readHistory(): Promise<HistoryEntry[]> {
 	const db = initDb();
 	const rows = db
 		.prepare(
-			`SELECT type, exercise, setNumber, weight, reps, timestamp, occurrenceDate, recordedAt FROM history ORDER BY datetime(timestamp) DESC, timestamp DESC`
+			`SELECT type, exercise, setNumber, weight, reps, timestamp, occurrenceDate, recordedAt, distanceMeters FROM history ORDER BY datetime(timestamp) DESC, timestamp DESC`
 		)
 		.all();
 	db.close();
-	return (rows as HistoryEntry[]).map(({ occurrenceDate, recordedAt, ...entry }) => ({
-		...entry, ...(occurrenceDate && { occurrenceDate }), ...(recordedAt && { recordedAt })
+	return (rows as HistoryEntry[]).map(({ occurrenceDate, recordedAt, distanceMeters, ...entry }) => ({
+		...entry, ...(distanceMeters != null && { distanceMeters }), ...(occurrenceDate && { occurrenceDate }), ...(recordedAt && { recordedAt })
 	}));
 }
 
@@ -178,10 +181,10 @@ export async function appendHistory(entries: HistoryEntry[]): Promise<void> {
 	const db = initDb();
 	try {
 		const insert = db.prepare(`INSERT INTO history
-			(type, exercise, setNumber, weight, reps, timestamp, occurrenceDate, recordedAt)
-			VALUES (@type, @exercise, @setNumber, @weight, @reps, @timestamp, @occurrenceDate, @recordedAt)
+			(type, exercise, setNumber, weight, reps, timestamp, occurrenceDate, recordedAt, distanceMeters)
+			VALUES (@type, @exercise, @setNumber, @weight, @reps, @timestamp, @occurrenceDate, @recordedAt, @distanceMeters)
 			ON CONFLICT DO NOTHING`);
-		const find = db.prepare(`SELECT type, weight, reps, occurrenceDate, recordedAt FROM history
+		const find = db.prepare(`SELECT type, weight, reps, occurrenceDate, recordedAt, distanceMeters FROM history
 			WHERE exercise = ? AND setNumber = ? AND timestamp = ?`);
 		db.transaction(() => {
 			for (const entry of entries) {
@@ -189,13 +192,14 @@ export async function appendHistory(entries: HistoryEntry[]): Promise<void> {
 					...entry,
 					type: entry.type ?? 'workout',
 					occurrenceDate: entry.occurrenceDate ?? null,
-					recordedAt: entry.recordedAt ?? null
+					recordedAt: entry.recordedAt ?? null,
+					distanceMeters: entry.distanceMeters ?? null
 				};
 				if (insert.run(row).changes) continue;
 				const existing = find.get(entry.exercise, entry.setNumber, entry.timestamp) as typeof row | undefined;
 				if (!existing || existing.type !== row.type || existing.weight !== row.weight ||
 					existing.reps !== row.reps || existing.occurrenceDate !== row.occurrenceDate ||
-					existing.recordedAt !== row.recordedAt) {
+					existing.recordedAt !== row.recordedAt || existing.distanceMeters !== row.distanceMeters) {
 					throw new SetConflict('This entry has already been saved with different details.');
 				}
 			}

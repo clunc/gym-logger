@@ -1,16 +1,17 @@
 <script lang="ts">
 	import type { ProgressionAdvice, SessionExercise } from '$lib/types';
-	import type { OneRmEstimate } from '$lib/workout';
+	import { getRepRange, type OneRmEstimate } from '$lib/workout';
 	import SetRow from './SetRow.svelte';
 
 	export let exercise: SessionExercise;
 	export let failedSet: {entry: {setNumber: number}; remove: boolean; message: string} | null = null;
 	export let exerciseIdx: number;
+	export let showAll: boolean;
 	export let nextProgression: ProgressionAdvice | null = null;
 	export let onAdjustWeight: (exerciseIdx: number, setIdx: number, delta: number) => void;
-	export let onAdjustReps: (exerciseIdx: number, setIdx: number, delta: number) => void;
+	export let onAdjustAmount: (exerciseIdx: number, setIdx: number, delta: number) => void;
 	export let onSetWeight: (exerciseIdx: number, setIdx: number, value: number | null) => void;
-	export let onSetReps: (exerciseIdx: number, setIdx: number, value: number | null) => void;
+	export let onSetAmount: (exerciseIdx: number, setIdx: number, value: number | null) => void;
 	export let onLogSet: (exerciseIdx: number, setIdx: number) => void;
 	export let onUndoSet: (exerciseIdx: number, setIdx: number) => void;
 	export let oneRmEstimate: OneRmEstimate | null = null;
@@ -32,7 +33,10 @@
 			: 0;
 	$: nextLabel = buildNextLabel(nextProgression, nextDelta);
 	$: nextStatusClass = buildNextStatusClass(nextProgression, nextDelta);
-	$: hasCompletedAllSets = exercise.sets.length > 0 && exercise.sets.every((set) => set.completed);
+	$: range = getRepRange(exercise);
+	$: visibleSets = exercise.sets.filter((set) => showAll || set.setNumber <= (exercise.plannedSets ?? 0)
+		|| set.completed || failedSet?.entry.setNumber === set.setNumber);
+	$: hasCompletedAllSets = visibleSets.length > 0 && visibleSets.every((set) => set.completed);
 
 	function computeHoldDelta(progress: ProgressionAdvice | null) {
 		if (!progress) return 0;
@@ -102,7 +106,11 @@
 				{/if}
 			</div>
 			<div class="card-subtitle">
-				{exercise.sets.filter((set) => set.completed).length} of {exercise.sets.length} sets completed
+				{#if exercise.plannedSets}
+					{exercise.plannedSets} × {exercise.unit === 'm' ? '20–30 m' : `${range.lower}–${range.upper} reps${exercise.unit ? ' ' + exercise.unit : ''}`}{exercise.planNote ? ' · ' + exercise.planNote : ''}
+					<span aria-hidden="true"> · </span>
+				{/if}
+				{visibleSets.filter((set) => set.completed).length}/{visibleSets.length} sets logged
 			</div>
 		</div>
 		<div class="pill-group">
@@ -115,17 +123,19 @@
 	</header>
 
 	<div class="card-body">
-		{#each exercise.sets as set, setIdx}
+		{#each visibleSets as set (set.setNumber)}
+			{@const setIdx = exercise.sets.indexOf(set)}
 			<SetRow
 				{set}
 				{setIdx}
 				failure={failedSet?.entry.setNumber === set.setNumber ? failedSet : null}
 				{exerciseIdx}
 				equipment={exercise.equipment}
+				unit={exercise.unit}
 				{onAdjustWeight}
-				{onAdjustReps}
+				{onAdjustAmount}
 				{onSetWeight}
-				{onSetReps}
+				{onSetAmount}
 				{onLogSet}
 				{onUndoSet}
 			/>

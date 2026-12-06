@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { SetEntry, EquipmentType } from '$lib/types';
+	import type { SetEntry, EquipmentType, SessionExercise } from '$lib/types';
 	import {
 		WEIGHT_INCREMENT_KG,
 		buildPlateBreakdown,
@@ -11,16 +11,17 @@
 	export let exerciseIdx: number;
 	export let failure: {remove: boolean; message: string} | null = null;
 	export let setIdx: number;
+	export let unit: SessionExercise['unit'] = undefined;
 	export let equipment: EquipmentType | undefined = undefined;
 	export let onAdjustWeight: (exerciseIdx: number, setIdx: number, delta: number) => void;
-	export let onAdjustReps: (exerciseIdx: number, setIdx: number, delta: number) => void;
+	export let onAdjustAmount: (exerciseIdx: number, setIdx: number, delta: number) => void;
 	export let onSetWeight: (exerciseIdx: number, setIdx: number, value: number | null) => void;
-	export let onSetReps: (exerciseIdx: number, setIdx: number, value: number | null) => void;
+	export let onSetAmount: (exerciseIdx: number, setIdx: number, value: number | null) => void;
 	export let onLogSet: (exerciseIdx: number, setIdx: number) => void;
 	export let onUndoSet: (exerciseIdx: number, setIdx: number) => void;
 
-	const weightId = `weight-${exerciseIdx}-${setIdx}`;
-	const repsId = `reps-${exerciseIdx}-${setIdx}`;
+	$: weightId = `weight-${exerciseIdx}-${setIdx}`;
+	$: amountId = `reps-${exerciseIdx}-${setIdx}`;
 
 	type PlateSvgItem = {
 		size: number;
@@ -41,9 +42,9 @@
 		onSetWeight(exerciseIdx, setIdx, toNumberOrNull(target.value));
 	}
 
-	function handleRepsInput(event: Event) {
+	function handleAmountInput(event: Event) {
 		const target = event.currentTarget as HTMLInputElement;
-		onSetReps(exerciseIdx, setIdx, toNumberOrNull(target.value));
+		onSetAmount(exerciseIdx, setIdx, toNumberOrNull(target.value));
 	}
 
 	function buildPlateLayout(plates: number[]) {
@@ -65,6 +66,7 @@
 		return { items, totalWidth: Math.max(x - gap, 0) };
 	}
 
+	$: amount = set.distanceMeters ?? set.reps;
 	$: plateBreakdown = buildPlateBreakdown(set.weight, equipment);
 </script>
 
@@ -75,7 +77,7 @@
 
 	<div class="set-inputs">
 		<div class="set-input-group">
-			<label class="set-input-label" for={weightId}>Weight (kg)</label>
+			<label class="set-input-label" for={weightId}>{equipment === 'dumbbell' ? 'Kg per hand' : equipment === 'weighted' ? 'Added kg' : 'Weight (kg)'}</label>
 			<div class="input-with-buttons">
 				<button class="adjust-btn" on:click={() => onAdjustWeight(exerciseIdx, setIdx, -WEIGHT_INCREMENT_KG)} disabled={set.completed} type="button">
 					−
@@ -99,23 +101,23 @@
 		</div>
 
 		<div class="set-input-group">
-			<label class="set-input-label" for={repsId}>Reps</label>
+			<label class="set-input-label" for={amountId}>{unit === 'm' ? 'Distance (m)' : unit ? `Reps ${unit}` : 'Reps'}</label>
 			<div class="input-with-buttons">
-				<button class="adjust-btn" on:click={() => onAdjustReps(exerciseIdx, setIdx, -1)} disabled={set.completed} type="button">
+				<button class="adjust-btn" on:click={() => onAdjustAmount(exerciseIdx, setIdx, -1)} disabled={set.completed} type="button">
 					−
 				</button>
 				<input
 					type="number"
 					class="set-input"
 					class:completed={set.completed}
-					value={Number.isFinite(set.reps) ? set.reps : ''}
-					min="0"
+					value={Number.isFinite(amount) ? amount : ''}
+					min={unit === 'm' ? 1 : 0}
 					readonly={set.completed}
 					inputmode="numeric"
-					id={repsId}
-					on:input={handleRepsInput}
+					id={amountId}
+					on:input={handleAmountInput}
 				/>
-				<button class="adjust-btn" on:click={() => onAdjustReps(exerciseIdx, setIdx, 1)} disabled={set.completed} type="button">
+				<button class="adjust-btn" on:click={() => onAdjustAmount(exerciseIdx, setIdx, 1)} disabled={set.completed} type="button">
 					+
 				</button>
 			</div>

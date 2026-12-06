@@ -1,4 +1,5 @@
 import type { HistoryEntry, ProgressionAdvice, SessionExercise, SetEntry } from './types';
+import { trainingDay, type TrainingWeek } from './trainingPlan';
 import { WEIGHT_INCREMENT_KG } from './plates';
 import { entryDay, localDay, shiftDay } from './workoutDay';
 
@@ -9,7 +10,7 @@ export type ExerciseNames = Record<string, string>;
 
 export const workoutTemplate: SessionExercise[] = [
 	{ name: 'Deadlifts', sets: [], defaultWeight: 90, defaultReps: 5, equipment: 'barbell' },
-	{ name: 'Squats', sets: [], defaultWeight: 80, defaultReps: 5, equipment: 'barbell' },
+	{ name: 'Squats', repRange: [5, 6], sets: [], defaultWeight: 80, defaultReps: 5, equipment: 'barbell' },
 	{ name: 'Shoulder Press', sets: [], defaultWeight: 50, defaultReps: 5, equipment: 'barbell' },
 	{ name: 'Chin Up', sets: [], defaultWeight: 0, defaultReps: 5, equipment: 'weighted' },
 	{ name: 'Bench Press', sets: [], defaultWeight: 63, defaultReps: 5, equipment: 'barbell' },
@@ -18,7 +19,12 @@ export const workoutTemplate: SessionExercise[] = [
 	{ name: 'Face Pulls', sets: [], defaultWeight: 15, defaultReps: 12, setCount: 2, optional: true, equipment: 'machine' },
 	{ name: 'Y-Raises', sets: [], defaultWeight: 4, defaultReps: 12, setCount: 2, optional: true, equipment: 'dumbbell' },
 	{ name: 'Ab Rollout', sets: [], defaultWeight: 0, defaultReps: 10, setCount: 2, optional: true, equipment: 'bodyweight' },
-	{ name: 'Weighted Knee Raises', sets: [], defaultWeight: 0, defaultReps: 10, setCount: 2, optional: true, equipment: 'weighted' }
+	{ name: 'Weighted Knee Raises', sets: [], defaultWeight: 0, defaultReps: 10, setCount: 2, optional: true, equipment: 'weighted' },
+	{ name: 'Bulgarian Split Squat', sets: [], defaultWeight: 0, defaultReps: 6, unit: 'per leg', equipment: 'dumbbell' },
+	{ name: 'Parallel-Bar Dip', sets: [], defaultWeight: 0, defaultReps: 6, equipment: 'weighted' },
+	{ name: 'Step-Up', sets: [], defaultWeight: 0, defaultReps: 6, repRange: [6, 8], unit: 'per leg', equipment: 'dumbbell' },
+	{ name: 'Standing Cable Chop', sets: [], defaultWeight: 0, defaultReps: 8, repRange: [8, 12], unit: 'per side', equipment: 'machine' },
+	{ name: "Farmer's Walk", sets: [], defaultWeight: 0, defaultReps: 1, unit: 'm', equipment: 'dumbbell' }
 ];
 
 export const todayString = () => new Date().toDateString();
@@ -34,51 +40,46 @@ export function resolveWorkoutTemplate(renames?: ExerciseNames): SessionExercise
 
 	return workoutTemplate.map((exercise) => {
 		const renamed = renames[exercise.name];
-		return renamed ? { ...exercise, name: renamed } : exercise;
+		return renamed ? { ...exercise, canonical: exercise.name, name: renamed } : exercise;
 	});
 }
 
 export function createSession(
 	history: HistoryEntry[],
 	template: SessionExercise[] = workoutTemplate,
-	day = localDay()
+	day = localDay(),
+	week: TrainingWeek | null = null
 ): SessionExercise[] {
 	const today = new Date(day + 'T12:00:00').toDateString();
 	const workoutHistory = history.filter((h) => (h.type ?? 'workout') === 'workout' && entryDay(h) <= day);
 
 	const cloneSet = (template: SessionExercise): SessionExercise => {
-		const { baseWeight, defaultReps, progression } = computeProgression(template, workoutHistory, today);
-		const defaultWeight = baseWeight;
-		const setCount = template.setCount ?? SETS_PER_EXERCISE;
-		const sets: SetEntry[] = Array.from({ length: setCount }, (_, idx) => {
-			const setNumber = idx + 1;
-			const todaysLog = workoutHistory.find(
-				(h) =>
-					h.exercise === template.name &&
-					h.setNumber === setNumber &&
-					entryDay(h) === day
-			);
-
-			if (todaysLog) {
-				return {
-					setNumber,
-					weight: todaysLog.weight,
-					reps: todaysLog.reps,
-					completed: true,
-					timestamp: todaysLog.timestamp
-				};
-			}
-
+		const previous = workoutHistory.filter((entry) => entry.exercise === template.name);
+		const todaysLogs = new Map<number, HistoryEntry>();
+		for (const entry of previous) {
+			if (entryDay(entry) === day && !todaysLogs.has(entry.setNumber)) todaysLogs.set(entry.setNumber, entry);
+		}
+		const carry = template.unit === 'm';
+		const lastCarry = carry ? previous.find((entry) => entry.distanceMeters !== undefined) : undefined;
+		const defaults = carry ? undefined : computeProgression(template, workoutHistory, today, week);
+		const setCount = Math.max(template.setCount ?? SETS_PER_EXERCISE, template.plannedSets ?? 0);
+		const numbers = new Set(Array.from({ length: setCount }, (_, idx) => idx + 1));
+		for (const number of todaysLogs.keys()) {
+			if (Number.isSafeInteger(number) && number > 0) numbers.add(number);
+		}
+		const sets: SetEntry[] = [...numbers].sort((a, b) => a - b).map((setNumber) => {
+			const log = todaysLogs.get(setNumber);
 			return {
 				setNumber,
-				weight: defaultWeight,
-				reps: defaultReps,
-				completed: false,
-				timestamp: null
+				weight: log?.weight ?? defaults?.baseWeight ?? lastCarry?.weight ?? template.defaultWeight,
+				reps: log?.reps ?? defaults?.defaultReps ?? template.defaultReps,
+				...(carry && { distanceMeters: log?.distanceMeters ?? lastCarry?.distanceMeters ?? 20 }),
+				completed: !!log,
+				timestamp: log?.timestamp ?? null
 			};
 		});
 
-		return { ...template, sets, progression };
+		return { ...template, sets, progression: defaults?.progression };
 	};
 
 	return template.map(cloneSet);
@@ -99,7 +100,9 @@ type RepRange = {
 	upper: number;
 };
 
-function getRepRange(exerciseName: string): RepRange {
+export function getRepRange(exercise: SessionExercise): RepRange {
+	if (exercise.repRange) return { lower: exercise.repRange[0], upper: exercise.repRange[1] };
+	const exerciseName = exercise.canonical ?? exercise.name;
 	const lowerFatigueGroup = ['Deadlifts', 'Squats'];
 	if (lowerFatigueGroup.includes(exerciseName)) {
 		return { lower: 5, upper: 8 };
@@ -117,16 +120,18 @@ function getRepRange(exerciseName: string): RepRange {
 export function getNextSessionProgression(
 	template: SessionExercise,
 	workoutHistory: HistoryEntry[],
-	day = localDay()
+	day = localDay(),
+	week: TrainingWeek | null = null
 ): ProgressionAdvice {
 	const next = new Date(shiftDay(day, 1) + 'T12:00:00');
-	return computeProgression(template, workoutHistory, next.toDateString()).progression;
+	return computeProgression(template, workoutHistory, next.toDateString(), week).progression;
 }
 
 export function computeProgression(
 	template: SessionExercise,
 	workoutHistory: HistoryEntry[],
-	today: string = todayString()
+	today: string = todayString(),
+	week: TrainingWeek | null = null
 ): {
 	baseWeight: number;
 	defaultReps: number;
@@ -136,7 +141,7 @@ export function computeProgression(
 		.filter((h) => h.exercise === template.name)
 		.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
 
-	const repRange = getRepRange(template.name);
+	const repRange = getRepRange(template);
 	const latestEntry = exerciseHistory[0];
 	const lastReps = latestEntry ? latestEntry.reps : template.defaultReps;
 
@@ -155,7 +160,10 @@ export function computeProgression(
 		};
 	}
 
-	const sessions = summarizeExerciseSessions(exerciseHistory, template.setCount ?? SETS_PER_EXERCISE);
+	const sessions = summarizeExerciseSessions(exerciseHistory, (day) =>
+		(week && trainingDay(week, day).main.find(([name]) => name === (template.canonical ?? template.name))?.[1])
+		?? template.setCount ?? SETS_PER_EXERCISE
+	);
 	const lastComplete = sessions.find((session) => session.complete);
 	const baseWeight = lastComplete
 		? lastComplete.averageWeight
@@ -223,12 +231,12 @@ export function computeProgression(
 
 function summarizeExerciseSessions(
 	history: HistoryEntry[],
-	setCount: number = SETS_PER_EXERCISE
+	expectedSets: (day: string) => number = () => SETS_PER_EXERCISE
 ): ExerciseSession[] {
 	const byDate = new Map<string, HistoryEntry[]>();
 
 	for (const entry of history) {
-		const key = new Date(entryDay(entry) + 'T12:00:00').toDateString();
+		const key = entryDay(entry);
 		const existing = byDate.get(key) ?? [];
 		existing.push(entry);
 		byDate.set(key, existing);
@@ -236,8 +244,9 @@ function summarizeExerciseSessions(
 
 	const sessions: ExerciseSession[] = Array.from(byDate.entries()).map(([dateKey, sets]) => {
 		const sortedSets = sets.sort((a, b) => a.setNumber - b.setNumber);
-		const trimmedSets = sortedSets.slice(0, setCount);
-		const complete = trimmedSets.length >= setCount;
+		const setCount = expectedSets(dateKey);
+		const trimmedSets = sortedSets.filter((entry) => entry.setNumber <= setCount);
+		const complete = new Set(trimmedSets.map((entry) => entry.setNumber)).size >= setCount;
 		const averageWeight =
 			trimmedSets.reduce((total, set) => total + set.weight, 0) / (trimmedSets.length || 1);
 		const averageReps =
@@ -320,7 +329,7 @@ const resolveFormula = (exerciseName: string): OneRmFormula | null => {
 		};
 	}
 
-	if (name.includes('squat')) {
+	if (name.includes('squat') && !name.includes('split squat')) {
 		return {
 			method: 'lombardi',
 			correction: 1.0,

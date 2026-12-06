@@ -1,16 +1,18 @@
 import { text } from '@sveltejs/kit';
+import type { HistoryEntry } from '$lib/types';
 import { readHistory } from '$lib/server/historyStore';
 import type { RequestHandler } from './$types';
 
-function toCsv(rows: { exercise: string; setNumber: number; weight: number; reps: number; timestamp: string }[]) {
-	const header = 'exercise,setNumber,weight,reps,timestamp';
+function toCsv(rows: HistoryEntry[]) {
+	const header = 'exercise,setNumber,weight,reps,timestamp,distanceMeters';
 	const lines = rows.map((row) =>
 		[
 			row.exercise,
 			row.setNumber.toString(),
 			row.weight.toString(),
 			row.reps.toString(),
-			row.timestamp
+			row.timestamp,
+			row.distanceMeters?.toString() ?? ''
 		].join(',')
 	);
 

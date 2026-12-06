@@ -27,7 +27,7 @@
 				{#if (entry.type ?? 'workout') === 'sick' || (entry.type ?? 'workout') === 'vacation'}
 					<div class="history-set sick-note">Counts toward plan</div>
 				{:else}
-					<div class="history-set">{entry.weight} kg × {entry.reps} reps</div>
+					<div class="history-set">{entry.distanceMeters !== undefined ? `${entry.weight} kg per hand · ${entry.distanceMeters} m` : `${entry.weight} kg × ${entry.reps} reps`}</div>
 				{/if}
 			</article>
 		{/each}

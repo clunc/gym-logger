@@ -1,5 +1,6 @@
 // Zero-config regression test for progression. Run with: npm test
-import { computeProgression, createSession } from './workout.ts';
+import { computeProgression, createSession, resolveWorkoutTemplate } from './workout.ts';
+import { dayTemplate, parseTrainingWeek, planProgress } from './trainingPlan.ts';
 import { WEIGHT_INCREMENT_KG } from './plates.ts';
 import type { HistoryEntry, SessionExercise } from './types.ts';
 
@@ -65,6 +66,41 @@ const [pastSession] = createSession([laterSet, lateSet], [lift('Bench Press', 60
 check('past session restores the saved set from that day', pastSession.sets[0].completed && pastSession.sets[0].weight === 50);
 const [beforeBoth] = createSession([laterSet, lateSet], [lift('Bench Press', 60)], shiftDay(selectedDay, -1));
 check('later sessions cannot set earlier defaults', !beforeBoth.sets[0].completed && beforeBoth.sets[0].weight === 60);
+
+const catalog = resolveWorkoutTemplate({ 'Chin Up': 'Pull Up', 'Shoulder Press': 'Overhead Press' });
+const week = parseTrainingWeek(JSON.stringify([
+	{ days: [1], exercises: [['Squats', 3]] },
+	{ days: [2, 4], exercises: [['Ab Rollout', 2]] },
+	{ days: [3], exercises: [['Parallel-Bar Dip', 2], ['Chin Up', 2], ['Shoulder Press', 1]] },
+	{ days: [5], exercises: [['Deadlifts', 3]] },
+	{ days: [1, 3, 5], optional: true, exercises: [['Face Pulls', 2]] }
+]), catalog);
+const plan = (day: string, entries: HistoryEntry[] = []) => createSession(entries, dayTemplate(catalog, week, day), day, week);
+const trainingWeek = ['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06'];
+const totals = trainingWeek.map((day) => planProgress(plan(day)).total);
+check('strength, core and rest days have distinct targets', totals.join(',') === '3,2,5,2,3,0,0');
+for (const day of trainingWeek) {
+	const session = plan(day);
+	check('full catalog remains available on ' + day, session.length === catalog.length && new Set(session.map(e => e.name)).size === catalog.length);
+}
+const wed = trainingWeek[2];
+const wedPlan = plan(wed).filter(e => e.plannedSets && !e.planOptional);
+check('prescriptions survive renames and preserve lift order', wedPlan.map(e => e.name).join('|') === 'Parallel-Bar Dip|Pull Up|Overhead Press');
+check('optional work follows the configured days', plan(wed).filter(e => e.planOptional).length === 1 && !plan(trainingWeek[1]).some(e => e.planOptional));
+const setOnWed = (exercise: string, setNumber: number): HistoryEntry => ({
+	...seed, exercise, setNumber, occurrenceDate: wed, timestamp: wed + 'T12:00:00Z'
+});
+const logged = plan(wed, [
+	setOnWed('Pull Up', 1), setOnWed('Pull Up', 4), setOnWed('Face Pulls', 1), setOnWed('Bench Press', 1)
+]);
+check('extra sets and off-plan work do not inflate progress', planProgress(logged).completed === 1);
+check('historical sets beyond the template are accessible', !!logged.find(e => e.name === 'Pull Up')?.sets.find(s => s.setNumber === 4 && s.completed));
+const carryName = "Farmer's Walk";
+const carry = { ...setOnWed(carryName, 1), reps: 1, weight: 14, distanceMeters: 27 };
+const dayAfter = plan(trainingWeek[4], [carry]).find(e => e.name === carryName)!;
+check('carry defaults retain per-hand load and measured distance', dayAfter.sets[0].weight === 14 && dayAfter.sets[0].reps === 1 && dayAfter.sets[0].distanceMeters === 27 && !dayAfter.sets[0].completed);
+const onePress = { ...setOnWed('Overhead Press', 1), reps: 10, weight: 30 };
+check('one prescribed set can complete the session for progression', plan(trainingWeek[4], [onePress]).find(e => e.name === 'Overhead Press')!.sets[0].weight > 30);
 
 if (failures === 0) {
 	console.log('✓ workout progression and day corrections passed');

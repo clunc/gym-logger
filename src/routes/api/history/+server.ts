@@ -26,6 +26,8 @@ const isValidEntry = (entry: unknown): entry is HistoryEntry => {
 		typeof candidate.setNumber === 'number' &&
 		typeof candidate.weight === 'number' &&
 		typeof candidate.reps === 'number' &&
+		(candidate.distanceMeters === undefined || (typeof candidate.distanceMeters === 'number' &&
+			Number.isSafeInteger(candidate.distanceMeters) && candidate.distanceMeters > 0 && candidate.reps === 1)) &&
 		typeof candidate.timestamp === 'string' && Number.isFinite(Date.parse(candidate.timestamp)) &&
 		(candidate.occurrenceDate === undefined || (typeof candidate.occurrenceDate === 'string' && validDay(candidate.occurrenceDate))) &&
 		(candidate.recordedAt === undefined || (typeof candidate.recordedAt === 'string' && Number.isFinite(Date.parse(candidate.recordedAt))))
