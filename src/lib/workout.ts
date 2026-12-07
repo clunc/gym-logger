@@ -10,7 +10,7 @@ export type ExerciseNames = Record<string, string>;
 
 export const workoutTemplate: SessionExercise[] = [
 	{ name: 'Deadlifts', sets: [], defaultWeight: 90, defaultReps: 5, equipment: 'barbell' },
-	{ name: 'Squats', repRange: [5, 6], sets: [], defaultWeight: 80, defaultReps: 5, equipment: 'barbell' },
+	{ name: 'Squats', sets: [], defaultWeight: 80, defaultReps: 5, equipment: 'barbell' },
 	{ name: 'Shoulder Press', sets: [], defaultWeight: 50, defaultReps: 5, equipment: 'barbell' },
 	{ name: 'Chin Up', sets: [], defaultWeight: 0, defaultReps: 5, equipment: 'weighted' },
 	{ name: 'Bench Press', sets: [], defaultWeight: 63, defaultReps: 5, equipment: 'barbell' },
@@ -100,21 +100,133 @@ type RepRange = {
 	upper: number;
 };
 
+const REP_RANGES: Record<string, [number, number]> = {
+	Squats: [5, 8],
+	'Bench Press': [5, 8],
+	Deadlifts: [5, 8],
+	'Shoulder Press': [6, 10],
+	'Chin Up': [6, 10],
+	'Chest Supported Lever Rows': [6, 10],
+	'Parallel-Bar Dip': [6, 10],
+	'Face Pulls': [12, 15],
+	'Y-Raises': [12, 20],
+	'Lateral Raises': [12, 20],
+	'Ab Rollout': [8, 12],
+	'Weighted Knee Raises': [8, 12],
+	'Bulgarian Split Squat': [8, 12],
+	"Farmer's Walk": [30, 40]
+};
+
 export function getRepRange(exercise: SessionExercise): RepRange {
 	if (exercise.repRange) return { lower: exercise.repRange[0], upper: exercise.repRange[1] };
-	const exerciseName = exercise.canonical ?? exercise.name;
-	const lowerFatigueGroup = ['Deadlifts', 'Squats'];
-	if (lowerFatigueGroup.includes(exerciseName)) {
-		return { lower: 5, upper: 8 };
-	}
-	const accessoryHighRep =
-		exerciseName.toLowerCase().includes('lateral raise') ||
-		exerciseName.toLowerCase().includes('face pull') ||
-		exerciseName.toLowerCase().includes('y-raise');
-	if (accessoryHighRep) {
-		return { lower: 12, upper: 15 };
-	}
+	const range = REP_RANGES[exercise.canonical ?? exercise.name];
+	if (range) return { lower: range[0], upper: range[1] };
 	return { lower: 6, upper: 10 };
+}
+
+/** Double progression: a session earns more weight once its total reaches sets × top − 2. */
+export const TOTAL_REPS_ALLOWANCE = 2;
+export const STEP_UP = 0.02;
+export const STEP_DOWN_TOO_HEAVY = 0.02;
+export const STEP_DOWN_PLATEAU = 0.01;
+/** A plateau needs this many sessions without a new best total at one weight… */
+export const PLATEAU_SESSIONS = 3;
+/** …spanning at least this many days, so lifts trained several times a week are not cut after one week. */
+export const PLATEAU_MIN_DAYS = 14;
+/** A step down only shapes the guard and the repeat-plateau hold for this long; older history starts fresh. */
+export const STEP_DOWN_MEMORY_DAYS = 84;
+
+const sameWeight = (a: number, b: number) => Math.abs(a - b) < 0.01;
+/** The working weight of a session: the weight most sets used (one odd set does not count as a weight change). */
+const workingWeight = (session: ExerciseSession) => {
+	const counts = new Map<number, number>();
+	for (const set of session.sets) counts.set(set.weight, (counts.get(set.weight) ?? 0) + 1);
+	let weight = session.sets[0]?.weight ?? 0;
+	for (const [w, n] of counts) if (n > (counts.get(weight) ?? 0)) weight = w;
+	return weight;
+};
+const sessionTotal = (session: ExerciseSession) => session.sets.reduce((total, set) => total + set.reps, 0);
+const daysBetween = (older: string, newer: string) =>
+	Math.round((new Date(newer + 'T12:00:00').getTime() - new Date(older + 'T12:00:00').getTime()) / 86_400_000);
+
+export type DoubleProgressionDecision =
+	| { action: 'increase'; total: number; target: number }
+	| { action: 'decrease'; reason: 'too-heavy' | 'plateau'; total: number }
+	| { action: 'maintain'; reason: 'in-range' | 'guard' | 'repeat-plateau' | 'no-data'; total: number; target: number; best?: number };
+
+/**
+ * Decide the next load from complete sessions (newest first).
+ * - Up when the latest total reaches sets × top − 2 with no set below the range; after stepping down to a
+ *   weight, only once that total beats the best total previously done at that weight.
+ * - Too heavy: a set below the range in the two latest sessions at this weight.
+ * - Plateau: no new best total at this weight for PLATEAU_SESSIONS sessions and PLATEAU_MIN_DAYS days.
+ *   A second plateau at a weight that was reached by stepping down holds instead of cutting again.
+ */
+export function decideDoubleProgression(
+	complete: ExerciseSession[],
+	repRange: RepRange,
+	setCount: number
+): DoubleProgressionDecision {
+	const target = setCount * repRange.upper - TOTAL_REPS_ALLOWANCE;
+	const [latest] = complete;
+	if (!latest) return { action: 'maintain', reason: 'no-data', total: 0, target };
+	const weight = workingWeight(latest);
+	const total = sessionTotal(latest);
+
+	const runEnd = complete.findIndex((session) => !sameWeight(workingWeight(session), weight));
+	const run = runEnd === -1 ? complete : complete.slice(0, runEnd);
+	const before = runEnd === -1 ? [] : complete.slice(runEnd);
+	const runStart = run[run.length - 1].dateKey;
+	const steppedDown =
+		before.length > 0 &&
+		workingWeight(before[0]) > weight &&
+		daysBetween(before[0].dateKey, runStart) <= STEP_DOWN_MEMORY_DAYS;
+	// Best total earlier at this weight, before the heavier phase we stepped down from.
+	const earlierBest = steppedDown
+		? Math.max(
+				-1,
+				...before
+					.filter((s) => sameWeight(workingWeight(s), weight) && daysBetween(s.dateKey, runStart) <= STEP_DOWN_MEMORY_DAYS)
+					.map(sessionTotal)
+			)
+		: -1;
+
+	if (total >= target && latest.minReps >= repRange.lower) {
+		if (earlierBest >= 0 && total <= earlierBest) {
+			return { action: 'maintain', reason: 'guard', total, target, best: earlierBest };
+		}
+		return { action: 'increase', total, target };
+	}
+
+	if (run.length >= 2 && run[0].minReps < repRange.lower && run[1].minReps < repRange.lower && weight > 0) {
+		return { action: 'decrease', reason: 'too-heavy', total };
+	}
+
+	// Plateau: sessions since the best total in this run (oldest best wins ties: equal is not new).
+	const chronological = [...run].reverse();
+	let bestIndex = 0;
+	chronological.forEach((session, i) => {
+		if (sessionTotal(session) > sessionTotal(chronological[bestIndex])) bestIndex = i;
+	});
+	const best = chronological[bestIndex];
+	const sinceBest = chronological.length - 1 - bestIndex;
+	if (sinceBest >= PLATEAU_SESSIONS && daysBetween(best.dateKey, latest.dateKey) >= PLATEAU_MIN_DAYS && weight > 0) {
+		if (steppedDown) return { action: 'maintain', reason: 'repeat-plateau', total, target, best: sessionTotal(best) };
+		return { action: 'decrease', reason: 'plateau', total };
+	}
+	return { action: 'maintain', reason: 'in-range', total, target, best: sessionTotal(best) };
+}
+
+const roundToIncrement = (value: number, increment = WEIGHT_INCREMENT_KG) =>
+	Number((Math.round(value / increment) * increment).toFixed(1));
+
+export function stepUp(weight: number) {
+	return Math.max(roundToIncrement(weight * (1 + STEP_UP)), Number((weight + WEIGHT_INCREMENT_KG).toFixed(1)));
+}
+
+export function stepDown(weight: number, fraction: number) {
+	const lowered = Math.min(roundToIncrement(weight * (1 - fraction)), Number((weight - WEIGHT_INCREMENT_KG).toFixed(1)));
+	return Math.max(0, lowered);
 }
 
 export function getNextSessionProgression(
@@ -166,43 +278,57 @@ export function computeProgression(
 	);
 	const lastComplete = sessions.find((session) => session.complete);
 	const baseWeight = lastComplete
-		? lastComplete.averageWeight
+		? workingWeight(lastComplete)
 		: latestEntry
 			? latestEntry.weight
 			: template.defaultWeight;
 
 	const completeSessions = sessions.filter((session) => session.complete);
 	const [latestComplete] = completeSessions;
-
-	const hitsUpperBound =
-		latestComplete && latestComplete.minReps >= repRange.upper && latestComplete.complete;
-	const belowLowerBound =
-		latestComplete && latestComplete.maxReps <= repRange.lower && latestComplete.complete;
+	const setCount = latestComplete ? latestComplete.sets.length : template.setCount ?? SETS_PER_EXERCISE;
+	const decision = decideDoubleProgression(completeSessions, repRange, setCount);
 
 	let advice: ProgressionAdvice;
 
-	if (hitsUpperBound) {
-		// Floor the bump at one loadable increment so a ~2.5% nudge can never round
-		// back to the same load — otherwise 0 kg (bodyweight starts) never progresses.
-		const suggested = roundUpToIncrement(Math.max(baseWeight * 1.025, baseWeight + WEIGHT_INCREMENT_KG));
+	if (decision.action === 'increase') {
 		advice = {
 			action: 'increase',
-			message: `All sets at ${repRange.upper}+ last session — nudged weight up by ~2.5%.`,
+			message: `${decision.total} reps reached the target of ${decision.target} — up ~2%.`,
 			previousWeight: baseWeight,
-			suggestedWeight: suggested
+			suggestedWeight: stepUp(baseWeight)
 		};
-	} else if (belowLowerBound) {
-		const suggested = roundDownToIncrement(baseWeight * 0.95);
+	} else if (decision.action === 'decrease' && decision.reason === 'too-heavy') {
 		advice = {
 			action: 'decrease',
-			message: `All sets at ${repRange.lower} or below — reducing weight by ~5% to rebuild.`,
+			message: `Sets below ${repRange.lower} reps two sessions in a row — down ~2%.`,
 			previousWeight: baseWeight,
-			suggestedWeight: suggested
+			suggestedWeight: stepDown(baseWeight, STEP_DOWN_TOO_HEAVY)
 		};
-	} else if (latestComplete) {
+	} else if (decision.action === 'decrease') {
+		advice = {
+			action: 'decrease',
+			message: `No new best total for ${PLATEAU_SESSIONS}+ sessions — down ~1% to build reps.`,
+			previousWeight: baseWeight,
+			suggestedWeight: stepDown(baseWeight, STEP_DOWN_PLATEAU)
+		};
+	} else if (decision.reason === 'guard') {
 		advice = {
 			action: 'maintain',
-			message: `Stay at this load until you hit the upper bound (${repRange.upper} reps) or drop below ${repRange.lower}.`,
+			message: `Beat your earlier best of ${decision.best} reps at this weight before going up.`,
+			previousWeight: baseWeight,
+			suggestedWeight: baseWeight
+		};
+	} else if (decision.reason === 'repeat-plateau') {
+		advice = {
+			action: 'maintain',
+			message: 'Stalled again after stepping down — hold the weight; check sleep and food, or add a weekly session.',
+			previousWeight: baseWeight,
+			suggestedWeight: baseWeight
+		};
+	} else if (decision.reason === 'in-range') {
+		advice = {
+			action: 'maintain',
+			message: `${decision.total} of ${decision.target} reps — same weight, add reps.`,
 			previousWeight: baseWeight,
 			suggestedWeight: baseWeight
 		};
@@ -216,8 +342,9 @@ export function computeProgression(
 	}
 
 	const defaultReps = (() => {
-		if (advice.action === 'increase') return repRange.lower;
-		if (advice.action === 'decrease') return repRange.upper;
+		// Steps are small (~1 rep's worth), so prefill from the last session rather than jumping to a bound.
+		if (advice.action === 'increase') return clamp((latestComplete?.maxReps ?? repRange.lower) - 1, repRange.lower, repRange.upper);
+		if (advice.action === 'decrease') return clamp(latestComplete?.maxReps ?? repRange.upper, repRange.lower, repRange.upper);
 		const repSource =
 			latestComplete?.maxReps ??
 			latestComplete?.minReps ??
@@ -269,16 +396,6 @@ function summarizeExerciseSessions(
 	return sessions.sort(
 		(a, b) => new Date(b.dateKey).getTime() - new Date(a.dateKey).getTime()
 	);
-}
-
-function roundDownToIncrement(value: number, increment = WEIGHT_INCREMENT_KG) {
-	const factor = Math.floor(value / increment);
-	return Number((factor * increment).toFixed(1));
-}
-
-function roundUpToIncrement(value: number, increment = WEIGHT_INCREMENT_KG) {
-	const factor = Math.ceil(value / increment);
-	return Number((factor * increment).toFixed(1));
 }
 
 export type OneRmEstimate = {

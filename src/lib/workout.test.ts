@@ -34,24 +34,91 @@ const lift = (name: string, defaultWeight: number): SessionExercise => ({
 });
 
 // The bug: 0 kg (bodyweight start) hitting the upper rep bound must still progress.
-const r0 = computeProgression(lift('Ab Rollout', 0), history('Ab Rollout', 0, 10), TODAY);
+const r0 = computeProgression(lift('Ab Rollout', 0), history('Ab Rollout', 0, 12), TODAY);
 check(
 	'0 kg at upper reps increases by one loadable increment (not stuck at 0)',
 	r0.progression.action === 'increase' && r0.progression.suggestedWeight === WEIGHT_INCREMENT_KG,
 	JSON.stringify(r0.progression)
 );
 
-// Normal load still gets the ~2.5% percentage bump.
-const r100 = computeProgression(lift('Bench Press', 100), history('Bench Press', 100, 10), TODAY);
+// Normal load gets the ~2% step.
+const r100 = computeProgression(lift('Bench Press', 100), history('Bench Press', 100, 8), TODAY);
 check(
-	'100 kg at upper reps uses the ~2.5% bump (→ 103)',
-	r100.progression.action === 'increase' && r100.progression.suggestedWeight === 103,
+	'100 kg at the rep target uses the ~2% step (→ 102)',
+	r100.progression.action === 'increase' && r100.progression.suggestedWeight === 102,
 	JSON.stringify(r100.progression)
 );
 
 // Mid reps: no change.
-const rHold = computeProgression(lift('Bench Press', 100), history('Bench Press', 100, 8), TODAY);
+const rHold = computeProgression(lift('Bench Press', 100), history('Bench Press', 100, 6), TODAY);
 check('mid-range reps hold the weight', rHold.progression.action === 'maintain', JSON.stringify(rHold.progression));
+
+// Double progression across several sessions: [date, weight, reps per set].
+const sessions = (exercise: string, rows: [string, number, number[]][]): HistoryEntry[] =>
+	rows.flatMap(([date, weight, reps]) =>
+		reps.map((r, i) => ({
+			type: 'workout' as const,
+			exercise,
+			setNumber: i + 1,
+			weight,
+			reps: r,
+			occurrenceDate: date,
+			timestamp: `${date}T18:00:00.000Z`
+		}))
+	);
+const decide = (rows: [string, number, number[]][], name = 'Squats') =>
+	computeProgression(lift(name, 80), sessions(name, rows), TODAY).progression;
+
+const squat819 = decide([['2026-06-22', 90, [8, 6, 5]]]);
+check('fatigue within the range holds (90 × 8/6/5 = 19 of 22)', squat819.action === 'maintain', JSON.stringify(squat819));
+
+const squat22 = decide([['2026-06-22', 90, [8, 7, 7]]]);
+check('total of 22 with every set in range goes up 2% (90 → 92)',
+	squat22.action === 'increase' && squat22.suggestedWeight === 92, JSON.stringify(squat22));
+
+const lowSet = decide([['2026-06-22', 90, [9, 9, 4]]]);
+check('a set below the range blocks the step up', lowSet.action === 'maintain', JSON.stringify(lowSet));
+
+const tooHeavy = decide([['2026-06-15', 90, [7, 5, 4]], ['2026-06-22', 90, [6, 5, 4]]]);
+check('a set below the range twice in a row goes down 2% (90 → 88)',
+	tooHeavy.action === 'decrease' && tooHeavy.suggestedWeight === 88, JSON.stringify(tooHeavy));
+
+const plateau = decide([
+	['2026-06-01', 90, [8, 6, 5]],
+	['2026-06-08', 90, [7, 6, 5]],
+	['2026-06-15', 90, [8, 6, 5]],
+	['2026-06-22', 90, [7, 6, 6]]
+]);
+check('3 sessions without a new best total over 2+ weeks goes down 1% (90 → 89)',
+	plateau.action === 'decrease' && plateau.suggestedWeight === 89, JSON.stringify(plateau));
+
+const twiceWeekly = decide([
+	['2026-06-15', 90, [8, 6, 5]],
+	['2026-06-17', 90, [7, 6, 5]],
+	['2026-06-19', 90, [8, 6, 5]],
+	['2026-06-22', 90, [7, 6, 6]]
+]);
+check('a lift trained often is not cut before 2 weeks without progress', twiceWeekly.action === 'maintain', JSON.stringify(twiceWeekly));
+
+const guard = decide([
+	['2026-05-04', 89, [8, 7, 8]],
+	['2026-05-11', 91, [7, 6, 5]],
+	['2026-06-22', 89, [8, 7, 7]]
+]);
+check('after stepping down, 22 reps does not beat the earlier 23 at that weight → hold',
+	guard.action === 'maintain' && /23/.test(guard.message), JSON.stringify(guard));
+
+const repeat = decide([
+	['2026-05-04', 91, [7, 6, 5]],
+	['2026-06-01', 90, [8, 6, 5]],
+	['2026-06-08', 90, [7, 6, 5]],
+	['2026-06-15', 90, [7, 6, 5]],
+	['2026-06-22', 90, [7, 6, 6]]
+]);
+check('a second plateau after stepping down holds instead of cutting again', repeat.action === 'maintain', JSON.stringify(repeat));
+
+const pullUp = decide([['2026-06-15', 0, [7, 5, 4]], ['2026-06-22', 0, [6, 5, 4]]], 'Chin Up');
+check('bodyweight sets below the range never go below 0 kg', pullUp.action !== 'decrease', JSON.stringify(pullUp));
 
 // Logging after midnight must keep the selected workout and the actual entry time distinct.
 const justAfterMidnight = new Date(2026, 2, 30, 0, 15);
