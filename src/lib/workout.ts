@@ -4,7 +4,11 @@ import { WEIGHT_INCREMENT_KG } from './plates';
 import { entryDay, localDay, shiftDay } from './workoutDay';
 
 export const SETS_PER_EXERCISE = 3;
+/** Rest between sets: long, consistent rest on heavy compounds keeps the later sets in range. */
 export const REST_SECONDS = 90;
+export const COMPOUND_REST_SECONDS = 180;
+const COMPOUND_LIFTS = new Set(['Squats', 'Bench Press', 'Deadlifts', 'Shoulder Press', 'Chin Up', 'Romanian Deadlift']);
+export const restSeconds = (canonical: string) => (COMPOUND_LIFTS.has(canonical) ? COMPOUND_REST_SECONDS : REST_SECONDS);
 
 export type ExerciseNames = Record<string, string>;
 
@@ -21,6 +25,7 @@ export const workoutTemplate: SessionExercise[] = [
 	{ name: 'Ab Rollout', sets: [], defaultWeight: 0, defaultReps: 10, setCount: 2, optional: true, equipment: 'bodyweight' },
 	{ name: 'Weighted Knee Raises', sets: [], defaultWeight: 0, defaultReps: 10, setCount: 2, optional: true, equipment: 'weighted' },
 	{ name: 'Bulgarian Split Squat', sets: [], defaultWeight: 0, defaultReps: 6, unit: 'per leg', equipment: 'dumbbell' },
+	{ name: 'Romanian Deadlift', sets: [], defaultWeight: 60, defaultReps: 8, setCount: 2, equipment: 'barbell' },
 	{ name: 'Parallel-Bar Dip', sets: [], defaultWeight: 0, defaultReps: 6, equipment: 'weighted' },
 	{ name: 'Step-Up', sets: [], defaultWeight: 0, defaultReps: 6, repRange: [6, 8], unit: 'per leg', equipment: 'dumbbell' },
 	{ name: 'Standing Cable Chop', sets: [], defaultWeight: 0, defaultReps: 8, repRange: [8, 12], unit: 'per side', equipment: 'machine' },
@@ -114,6 +119,7 @@ const REP_RANGES: Record<string, [number, number]> = {
 	'Ab Rollout': [8, 12],
 	'Weighted Knee Raises': [8, 12],
 	'Bulgarian Split Squat': [8, 12],
+	'Romanian Deadlift': [8, 12],
 	"Farmer's Walk": [30, 40]
 };
 
@@ -146,6 +152,9 @@ const workingWeight = (session: ExerciseSession) => {
 	return weight;
 };
 const sessionTotal = (session: ExerciseSession) => session.sets.reduce((total, set) => total + set.reps, 0);
+/** Total for the step-up trigger: each set counts only up to the top of the range, so one big set cannot carry weak ones. */
+const cappedTotal = (session: ExerciseSession, top: number) =>
+	session.sets.reduce((total, set) => total + Math.min(set.reps, top), 0);
 const daysBetween = (older: string, newer: string) =>
 	Math.round((new Date(newer + 'T12:00:00').getTime() - new Date(older + 'T12:00:00').getTime()) / 86_400_000);
 
@@ -156,7 +165,7 @@ export type DoubleProgressionDecision =
 
 /**
  * Decide the next load from complete sessions (newest first).
- * - Up when the latest total reaches sets × top − 2 with no set below the range; after stepping down to a
+ * - Up when the latest total, each set capped at the top of the range, reaches sets × top − 2 with no set below the range; after stepping down to a
  *   weight, only once that total beats the best total previously done at that weight.
  * - Too heavy: a set below the range in the two latest sessions at this weight.
  * - Plateau: no new best total at this weight for PLATEAU_SESSIONS sessions and PLATEAU_MIN_DAYS days.
@@ -172,6 +181,7 @@ export function decideDoubleProgression(
 	if (!latest) return { action: 'maintain', reason: 'no-data', total: 0, target };
 	const weight = workingWeight(latest);
 	const total = sessionTotal(latest);
+	const triggerTotal = cappedTotal(latest, repRange.upper);
 
 	const runEnd = complete.findIndex((session) => !sameWeight(workingWeight(session), weight));
 	const run = runEnd === -1 ? complete : complete.slice(0, runEnd);
@@ -191,11 +201,11 @@ export function decideDoubleProgression(
 			)
 		: -1;
 
-	if (total >= target && latest.minReps >= repRange.lower) {
+	if (triggerTotal >= target && latest.minReps >= repRange.lower) {
 		if (earlierBest >= 0 && total <= earlierBest) {
 			return { action: 'maintain', reason: 'guard', total, target, best: earlierBest };
 		}
-		return { action: 'increase', total, target };
+		return { action: 'increase', total: triggerTotal, target };
 	}
 
 	if (run.length >= 2 && run[0].minReps < repRange.lower && run[1].minReps < repRange.lower && weight > 0) {

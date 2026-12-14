@@ -14,6 +14,7 @@
 		getExerciseOneRmEstimate,
 		getNextSessionProgression,
 		REST_SECONDS,
+		restSeconds,
 		workoutTemplate
 	} from '$lib/workout';
 	import type { HistoryEntry, ProgressionAdvice, SessionExercise } from '$lib/types';
@@ -242,7 +243,7 @@
 					currentSession = [...currentSession];
 				}
 				if (!entry.recordedAt && entryDay(entry) === localDay()) {
-					setRestTimerEnd(Date.now() + REST_SECONDS * 1000);
+					setRestTimerEnd(Date.now() + restSecondsFor(entry.exercise) * 1000);
 				}
 			}
 		} catch (error) {
@@ -361,9 +362,15 @@
 		setRestTimerEnd(parsed);
 	}
 
+	function restSecondsFor(exercise: string) {
+		const template = resolvedTemplate.find((item) => item.name === exercise);
+		return restSeconds(template?.canonical ?? template?.name ?? exercise);
+	}
+
 	function latestRestEndFromHistory(): number | null {
 		const day = localDay();
 		let latestTimestamp: number | null = null;
+		let latestExercise = '';
 
 		for (const entry of history) {
 			if ((entry.type ?? 'workout') !== 'workout') continue;
@@ -374,10 +381,11 @@
 
 			if (latestTimestamp === null || ts > latestTimestamp) {
 				latestTimestamp = ts;
+				latestExercise = entry.exercise;
 			}
 		}
 
-		return latestTimestamp === null ? null : latestTimestamp + REST_SECONDS * 1000;
+		return latestTimestamp === null ? null : latestTimestamp + restSecondsFor(latestExercise) * 1000;
 	}
 
 	function syncRestTimerFromHistory() {

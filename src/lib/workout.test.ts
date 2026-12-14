@@ -1,5 +1,5 @@
 // Zero-config regression test for progression. Run with: npm test
-import { computeProgression, createSession, resolveWorkoutTemplate } from './workout.ts';
+import { computeProgression, createSession, resolveWorkoutTemplate, restSeconds } from './workout.ts';
 import { dayTemplate, parseTrainingWeek, planProgress } from './trainingPlan.ts';
 import { WEIGHT_INCREMENT_KG } from './plates.ts';
 import type { HistoryEntry, SessionExercise } from './types.ts';
@@ -75,6 +75,17 @@ check('fatigue within the range holds (90 × 8/6/5 = 19 of 22)', squat819.action
 const squat22 = decide([['2026-06-22', 90, [8, 7, 7]]]);
 check('total of 22 with every set in range goes up 2% (90 → 92)',
 	squat22.action === 'increase' && squat22.suggestedWeight === 92, JSON.stringify(squat22));
+
+const bigFirstSet = decide([['2026-06-22', 90, [10, 6, 6]]]);
+check('reps above the top do not count toward the step up (10/6/6 = 20 capped, not 22)',
+	bigFirstSet.action === 'maintain', JSON.stringify(bigFirstSet));
+
+const cappedEnough = decide([['2026-06-22', 90, [10, 8, 6]]]);
+check('capped total still reaches the target (10/8/6 → 8+8+6 = 22)',
+	cappedEnough.action === 'increase' && cappedEnough.suggestedWeight === 92, JSON.stringify(cappedEnough));
+
+check('compound lifts rest 3 min, accessories 90 s',
+	restSeconds('Squats') === 180 && restSeconds('Chin Up') === 180 && restSeconds('Face Pulls') === 90);
 
 const lowSet = decide([['2026-06-22', 90, [9, 9, 4]]]);
 check('a set below the range blocks the step up', lowSet.action === 'maintain', JSON.stringify(lowSet));
